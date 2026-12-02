@@ -4,26 +4,35 @@ import { useFocusEffect } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
 import api, { errorText } from './api';
 import { BrandMark } from './brand';
+import { accessFor } from './domain.cjs';
+import { ProvinceSelect } from './ui';
 
 const colors = { primary: '#2563eb', dark: '#1d4ed8', ink: '#172033', muted: '#64748b', bg: '#f1f5f9', card: '#ffffff', border: '#dbe4ea', danger: '#b91c1c', success: '#1d4ed8' };
 const money = (value, currency = 'SYP') => `${Number(value || 0).toLocaleString('ar-SY')} ${currency === 'USD' ? '$' : 'ل.س'}`;
 const imageOf = (value) => value?.image_url || value?.imageUrl || value?.url || (typeof value === 'string' ? value : null);
 
 function Button({ title, onPress, secondary = false, danger = false, disabled = false }) { return <Pressable disabled={disabled} onPress={onPress} style={[s.button, secondary && s.secondary, danger && s.danger, disabled && s.disabled]}><Text style={[s.buttonText, secondary && s.secondaryText, danger && s.dangerText]}>{title}</Text></Pressable>; }
-function Field({ label, value, onChangeText, placeholder, secureTextEntry, keyboardType = 'default', multiline = false }) { return <View style={s.field}><Text style={s.label}>{label}</Text><TextInput value={value} onChangeText={onChangeText} placeholder={placeholder} placeholderTextColor="#94a3b8" secureTextEntry={secureTextEntry} keyboardType={keyboardType} multiline={multiline} style={[s.input, multiline && s.multiline]} /></View>; }
+function Field({ label, value, onChangeText, placeholder, secureTextEntry, keyboardType = 'default', multiline = false }) { if (label === 'المحافظة') return <ProvinceSelect value={value} onChange={onChangeText} />; return <View style={s.field}><Text style={s.label}>{label}</Text><TextInput value={value} onChangeText={onChangeText} placeholder={placeholder} placeholderTextColor={colors.muted} secureTextEntry={secureTextEntry} keyboardType={keyboardType} multiline={multiline} style={[s.input, multiline && s.multiline]} /></View>; }
 function Screen({ title, subtitle, children }) { return <ScrollView style={s.screen} contentContainerStyle={s.content}><View style={s.brandRow}><BrandMark size={34} light /><Text style={s.brand}>TopDent</Text></View><Text style={s.title}>{title}</Text>{subtitle ? <Text style={s.subtitle}>{subtitle}</Text> : null}{children}</ScrollView>; }
 function ItemCard({ children, onPress }) { return <Pressable onPress={onPress} style={s.card}>{children}</Pressable>; }
 
 export function MoreMenu({ navigation, user }) {
-  const isAdmin = Boolean(user?.hasGlobalScope || user?.isPlatformOwner || user?.roles?.some((role) => ['platform_owner', 'platform_admin'].includes(role)) || user?.role === 'admin');
-  const links = [['Favorites', 'المفضلة', 'المنتجات المحفوظة'], ['Offers', 'العروض والخصومات', 'عروض الشركات النشطة'], ['Rentals', 'استئجار الأدوات', 'معدات وطلبات الإيجار'], ['Notifications', 'الإشعارات', 'تابع كل تنبيهات الحساب'], ['Profile', 'الملف الشخصي', 'البيانات والأمان'], ...(user ? [['Dashboard', 'لوحة التحكم', 'الطلبات والخدمات والحساب'], ['Operations', 'مساحة التشغيل', 'الطلبات والمنتجات والتقارير']] : []), ...(isAdmin ? [['AdminForms', 'إدارة النظام', 'إنشاء الشركات والمستخدمين والإعدادات'], ['AdvancedAdmin', 'الإدارة المتقدمة', 'العروض والتحصيلات والتوصيل والإيجارات'], ['RoleAssignment', 'تعيين الأدوار', 'ربط المستخدمين بالأدوار والشركات']] : []), ['MerchantRegister', 'تسجيل شركة', 'قدّم طلب انضمام شركتك'], ['ForgotPassword', 'استعادة كلمة المرور', 'استرجاع الوصول للحساب']];
+  const access = accessFor(user);
+  const links = [
+    ['Favorites', 'المفضلة', 'المنتجات المحفوظة'], ['Offers', 'العروض والخصومات', 'عروض الشركات النشطة'],
+    ['Rentals', 'استئجار الأدوات', 'معدات وطلبات الإيجار'], ['Notifications', 'الإشعارات', 'تابع تنبيهات الحساب'],
+    ...(user ? [['Profile', 'الملف الشخصي', 'البيانات والأمان'], ['Dashboard', access.driver ? 'مهام التوصيل' : 'طلباتي ومنتجاتي', access.driver ? 'قسم التوصيل الخاص بك' : 'الطلبات والخدمات والحساب']] : []),
+    ...(access.admin || access.company ? [['Operations', 'مساحة التشغيل', 'الطلبات والمنتجات والتقارير']] : []),
+    ...(access.admin ? [['AdminForms', 'إدارة النظام', 'الشركات والمستخدمون والإعدادات'], ['AdvancedAdmin', 'الإدارة المتقدمة', 'التحصيلات والتوصيل والإيجارات'], ['RoleAssignment', 'تعيين الأدوار', 'إدارة أدوار المستخدمين']] : []),
+    ['MerchantRegister', 'تسجيل شركة', 'قدّم طلب انضمام شركتك']
+  ];
   const routeIcons = { Favorites: 'heart-outline', Offers: 'pricetag-outline', Rentals: 'repeat-outline', Notifications: 'notifications-outline', Profile: 'person-outline', Dashboard: 'speedometer-outline', Operations: 'briefcase-outline', AdminForms: 'settings-outline', AdvancedAdmin: 'construct-outline', RoleAssignment: 'people-outline', MerchantRegister: 'business-outline', ForgotPassword: 'key-outline' };
   return <Screen title="المزيد" subtitle={user ? `مرحباً ${user.fullName || user.email}` : 'كل خدمات TopDent في مكان واحد'}>{links.map(([route, label, desc]) => <ItemCard key={route} onPress={() => navigation.navigate(route)}><View style={s.menuRow}><View style={s.menuIcon}><Ionicons name={routeIcons[route] || 'ellipse-outline'} size={20} color={colors.primary} /></View><View style={s.menuText}><Text style={s.cardTitle}>{label}</Text><Text style={s.muted}>{desc}</Text></View><Text style={s.chevron}>‹</Text></View></ItemCard>)}{!user && <Button title="تسجيل الدخول" onPress={() => navigation.navigate('Auth')} />}</Screen>;
 }
 
 export function Favorites({ navigation }) {
   const [items, setItems] = useState([]); const [busy, setBusy] = useState(true);
-  const load = async () => { setBusy(true); try { const r = await api.get('/favorites'); setItems(r.favorites || r.products || []); } catch (e) { Alert.alert('تعذر التحميل', errorText(e)); } finally { setBusy(false); } };
+  const load = async () => { setBusy(true); try { const r = await api.get('/mobile/favorites'); setItems(r.favorites || r.products || []); } catch (e) { Alert.alert('تعذر التحميل', errorText(e)); } finally { setBusy(false); } };
   useFocusEffect(React.useCallback(() => { load(); }, []));
   return <Screen title="المفضلة" subtitle="منتجاتك المحفوظة للعودة إليها لاحقاً">{busy ? <Text style={s.muted}>جارٍ تحميل المفضلة...</Text> : items.length ? items.map((entry) => { const product = entry.product || entry; return <ItemCard key={product.id} onPress={() => navigation.navigate('Product', { id: product.id })}><View style={s.row}>{imageOf(product.images?.[0]) ? <Image source={{ uri: imageOf(product.images?.[0]) }} style={s.thumb} /> : <View style={s.thumbPlaceholder}><BrandMark size={48} light /></View>}<View style={s.flex}><Text style={s.cardTitle}>{product.name}</Text><Text style={s.muted}>{product.merchant?.company_name || product.company_name || 'منتج أسنان'}</Text><Text style={s.price}>{money(product.price, product.currency)}</Text></View><Pressable onPress={async () => { try { await api.delete(`/favorites/${product.id}`); load(); } catch (e) { Alert.alert('تعذر الحذف', errorText(e)); } }}><Text style={s.remove}>حذف</Text></Pressable></View></ItemCard>; }) : <Text style={s.empty}>لا توجد منتجات محفوظة في المفضلة بعد.</Text>}</Screen>;
 }
