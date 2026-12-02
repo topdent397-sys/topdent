@@ -27,6 +27,16 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+      - name: Setup Java 17 for Android
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Verify Android Java runtime
+        run: |
+          java -version
+          javac -version
+          test "$(java -XshowSettings:properties -version 2>&1 | awk '/java.specification.version =/ {print $3}')" = "17"
       - name: Setup Node
         uses: actions/setup-node@v4
         with:
