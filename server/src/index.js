@@ -20,6 +20,7 @@ import deliveryRateRoutes from './routes/deliveryRates.js';
 import catalogRoutes from './routes/catalog.js';
 import rentalRoutes from './routes/rentals.js';
 import platformRoutes from './routes/platform.js';
+import mobileRoutes from './routes/mobile.js';
 
 const PORT = process.env.PORT || 3000;
 const apiLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 500, standardHeaders: 'draft-8', legacyHeaders: false, message: { error: 'تم تجاوز عدد الطلبات المسموح. حاول لاحقاً.', code: 'RATE_LIMITED' } });
@@ -54,6 +55,7 @@ export function createApp() {
   }));
 
   app.use('/api', apiLimiter);
+  app.use('/api/mobile', mobileRoutes);
   app.use('/api/auth', authLimiter, authRoutes);
   app.use('/api/catalog', publicCatalogCache, catalogRoutes);
   app.use('/api/products', publicCatalogCache, productRoutes);

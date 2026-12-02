@@ -2,7 +2,7 @@
   "expo": {
     "name": "TopDent",
     "slug": "topdent",
-    "version": "1.0.2",
+    "version": "1.0.3",
     "orientation": "portrait",
     "userInterfaceStyle": "light",
     "scheme": "topdent",
@@ -12,7 +12,8 @@
     },
     "android": {
       "package": "com.topdent.app",
-      "versionCode": 3,
+      "versionCode": 4,
+      "softwareKeyboardLayoutMode": "resize",
       "adaptiveIcon": {
         "backgroundColor": "#0b3b8f"
       },

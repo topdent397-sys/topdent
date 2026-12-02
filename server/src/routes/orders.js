@@ -8,6 +8,7 @@ import { asyncHandler, AppError, audit, normalizeArabic, pageRange, notify } fro
 import { assertOrderAccess, getOrderWithRelations, roleCanTransition, transitionOrder } from '../lib/orderWorkflow.js';
 import { assertCompanyScope } from '../middleware/scope.js';
 import { assignDriverSchema, createOrderSchema, driverProofSchema, idParamsSchema, moneyReceiptSchema, orderQuoteSchema, orderStatusSchema } from '../validation/schemas.js';
+import { groupMobileDeliveries } from '../lib/mobileCommerce.js';
 
 const router = express.Router();
 const nowIso = () => new Date().toISOString();
@@ -103,14 +104,24 @@ function groupLines(lines) {
   return [...groups.values()];
 }
 
-async function buildQuote({ items, deliverySpeed, province, discountCode, userId }) {
+export async function buildQuote({ items, deliverySpeed, province, discountCode, userId, mobileCheckout = false }) {
   const lines = await collectCheckoutLines(items);
   const groups = groupLines(lines);
   const discountInfo = await eligibleDiscount(discountCode, userId, lines);
   const merchantQuotes = [];
+  const mobileDelivery = mobileCheckout ? groupMobileDeliveries(await Promise.all(lines.map(async (line) => {
+    const delivery = await deliveryQuoteForMerchant(
+      { ...line.product.merchant, province: line.product.seller_province || line.product.merchant.province },
+      deliverySpeed, province, 'platform', [line]
+    );
+    return { line, cost: delivery.cost };
+  })), deliverySpeed) : null;
   for (const group of groups) {
     const provider = group.lines.some((line) => line.product.delivery_provider === 'platform') ? 'platform' : (group.lines.some((line) => line.product.delivery_provider === 'merchant') ? 'merchant' : 'auto');
-    const delivery = await deliveryQuoteForMerchant(group.merchant, deliverySpeed, province, provider, group.lines);
+    const delivery = mobileDelivery ? {
+      cost: mobileDelivery.charges.get(group.merchant.id) || 0,
+      snapshot: { provider: 'platform', providerName: 'TopDent', speed: deliverySpeed, customerProvince: province, cost: mobileDelivery.charges.get(group.merchant.id) || 0, sharedDelivery: true, capturedAt: nowIso() }
+    } : await deliveryQuoteForMerchant(group.merchant, deliverySpeed, province, provider, group.lines);
     const subtotal = group.lines.reduce((total, line) => total + line.lineSyp, 0);
     const eligibleSubtotal = discountInfo ? group.lines.filter((line) => discountInfo.eligibleLines.includes(line)).reduce((total, line) => total + line.lineSyp, 0) : 0;
     const discountAmount = discountInfo && eligibleSubtotal ? discountInfo.amount * (eligibleSubtotal / discountInfo.eligibleSubtotal) : 0;
@@ -126,7 +137,7 @@ async function buildQuote({ items, deliverySpeed, province, discountCode, userId
   const subtotal = merchantQuotes.reduce((total, quote) => total + quote.subtotal, 0);
   const discountAmount = merchantQuotes.reduce((total, quote) => total + quote.discountAmount, 0);
   const deliveryCost = merchantQuotes.reduce((total, quote) => total + quote.delivery.cost, 0);
-  return { lines, merchantQuotes, discountInfo, subtotal, discountAmount, deliveryCost, total: subtotal - discountAmount + deliveryCost };
+  return { lines, merchantQuotes, discountInfo, subtotal, discountAmount, deliveryCost, total: subtotal - discountAmount + deliveryCost, ...(mobileDelivery ? { deliveryGroups: mobileDelivery.deliveryGroups } : {}) };
 }
 
 router.post('/quote', verifyToken, requireRole(['customer']), validate({ body: orderQuoteSchema }), asyncHandler(async (req, res) => {
@@ -137,9 +148,9 @@ router.post('/quote', verifyToken, requireRole(['customer']), validate({ body: o
   });
 }));
 
-router.post('/', verifyToken, requireRole(['customer']), validate({ body: createOrderSchema }), asyncHandler(async (req, res) => {
+export const createOrderHandler = asyncHandler(async (req, res) => {
   const request = req.body;
-  const quote = await buildQuote({ ...request, userId: req.user.id });
+  const quote = await buildQuote({ ...request, userId: req.user.id, mobileCheckout: req.mobileCheckout === true });
   const reserved = [];
   const createdOrderIds = [];
   let discountConsumed = false;
@@ -178,7 +189,7 @@ router.post('/', verifyToken, requireRole(['customer']), validate({ body: create
       payment_reference: request.paymentReference || null,
       discount_code: request.discountCode || null,
       notes: request.notes || null,
-      price_snapshot: { currency: 'SYP', subtotal: quote.subtotal, discount: quote.discountAmount, delivery: quote.deliveryCost, total: quote.total, capturedAt: nowIso() }
+      price_snapshot: { currency: 'SYP', subtotal: quote.subtotal, discount: quote.discountAmount, delivery: quote.deliveryCost, total: quote.total, capturedAt: nowIso(), ...(req.mobileCheckout ? { deliveryGroups: quote.deliveryGroups } : {}) }
     };
     const { data: parentOrder, error: parentError } = await supabaseAdmin.from('orders').insert(parent).select().single();
     if (parentError) throw parentError;
@@ -263,7 +274,9 @@ router.post('/', verifyToken, requireRole(['customer']), validate({ body: create
     for (const line of reserved) await supabaseAdmin.rpc('release_product_stock', { product_uuid: line.product.id, released_quantity: line.quantity });
     throw error;
   }
-}));
+});
+
+router.post('/', verifyToken, requireRole(['customer']), validate({ body: createOrderSchema }), createOrderHandler);
 
 router.get('/customer/my-orders', verifyToken, asyncHandler(async (req, res) => {
   const { page, limit, from, to } = pageRange(req.query.page, req.query.limit);
