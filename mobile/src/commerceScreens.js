@@ -3,7 +3,7 @@ import { Alert, Image, Modal, Pressable, RefreshControl, ScrollView, StyleSheet,
 import { useFocusEffect } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
 import api, { errorText } from './api';
-import { colors as C } from './theme';
+import { colors as C, shadow } from './theme';
 import { imageUrls, totalsByCurrency } from './domain.cjs';
 import { ProvinceSelect, TopBar } from './ui';
 import { BrandMark } from './brand';
@@ -18,17 +18,30 @@ function Field({ label, value, onChangeText, multiline = false, keyboardType = '
 function Chip({ title, active, onPress }) {
   return <Pressable accessibilityRole="button" accessibilityState={{ selected: active }} onPress={onPress} style={[s.chip, active && s.active]}><Text style={s.text}>{title}</Text></Pressable>;
 }
-export function ProductCard({ product, onPress }) {
+function CatalogChip({ title, active, onPress, icon }) {
+  return <Pressable accessibilityRole="button" accessibilityState={{ selected: active }} onPress={onPress} android_ripple={{ color: 'rgba(37,99,235,0.12)' }} style={({ pressed }) => [s.catalogChip, active && s.catalogChipActive, pressed && s.pressed]}>
+    {icon ? <Ionicons name={icon} size={16} color={active ? C.card : C.muted} /> : null}
+    <Text style={[s.catalogChipText, active && s.catalogChipTextActive]}>{title}</Text>
+    {active && <Ionicons name="checkmark-circle" size={16} color={C.card} />}
+  </Pressable>;
+}
+function FilterHeading({ icon, title, detail }) {
+  return <View style={s.filterHeading}>
+    <View style={s.filterHeadingTitle}><Ionicons name={icon} size={17} color={C.primary} /><Text style={s.filterLabel}>{title}</Text></View>
+    <Text style={s.filterCount}>{detail}</Text>
+  </View>;
+}
+export function ProductCard({ product, onPress, catalog = false }) {
   const image = imageUrls(product)[0];
-  return <Pressable testID={`product-${product.id}`} accessibilityRole="button" accessibilityLabel={product.name} onPress={onPress} style={s.productCard}>
+  return <Pressable testID={`product-${product.id}`} accessibilityRole="button" accessibilityLabel={product.name} onPress={onPress} android_ripple={{ color: 'rgba(37,99,235,0.08)' }} style={({ pressed }) => [s.productCard, catalog && s.catalogProductCard, pressed && s.productCardPressed]}>
     <View style={s.makerRow}>
       {product.manufacturer_logo_url ? <Image source={{ uri: product.manufacturer_logo_url }} style={s.makerLogo} /> : <Ionicons name="ribbon-outline" size={16} color={C.primary} />}
       <Text numberOfLines={1} style={s.maker}>{product.manufacturer || 'TopDent'}</Text>
     </View>
-    <View style={s.square}>{image ? <Image source={{ uri: image }} style={s.productImage} /> : <BrandMark size={52} light />}</View>
-    <Text numberOfLines={2} style={s.productName}>{product.name}</Text>
-    <Text style={s.price}>{money(product.price, product.currency)}</Text>
-    <Text style={s.muted}>{product.stock_quantity > 0 ? `${product.stock_quantity} قطعة متوفرة` : 'نفد المخزون'}</Text>
+    <View style={[s.square, catalog && s.catalogSquare]}>{image ? <Image source={{ uri: image }} style={s.productImage} /> : <BrandMark size={52} light />}</View>
+    <Text numberOfLines={2} style={[s.productName, catalog && s.catalogProductName]}>{product.name}</Text>
+    <Text style={[s.price, catalog && s.catalogProductPrice]}>{money(product.price, product.currency)}</Text>
+    <Text style={[s.muted, catalog && s.catalogProductStock]}>{product.stock_quantity > 0 ? `${product.stock_quantity} قطعة متوفرة` : 'نفد المخزون'}</Text>
   </Pressable>;
 }
 export function CommerceProducts({ navigation }) {
@@ -60,24 +73,61 @@ export function CommerceProducts({ navigation }) {
     }).catch(() => {});
   }, []);
   const submitSearch = () => set('search', search.trim());
+  const hasActiveFilters = Boolean(filters.search || filters.merchantId || filters.category || filters.condition || filters.sortBy !== 'newest');
+  const resetFilters = () => {
+    setSearch('');
+    setFilters({ search: '', merchantId: '', category: '', condition: '', sortBy: 'newest', page: 1 });
+  };
   return <ScrollView style={s.screen} contentContainerStyle={s.content} keyboardShouldPersistTaps="handled" refreshControl={<RefreshControl refreshing={loading} onRefresh={load} />}>
-    <TopBar navigation={navigation} /><Text style={s.title}>المنتجات</Text>
-    <View style={s.searchRow}><View style={s.flex}><Field label="البحث عن منتج" value={search} onChangeText={setSearch} onSubmitEditing={submitSearch} /></View><Btn title="بحث" onPress={submitSearch} /></View>
-    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.horizontal}>
-      <Chip title="كل الشركات" active={!filters.merchantId} onPress={() => set('merchantId', '')} />
-      {companies.map((c) => <Pressable key={c.id} accessibilityRole="button" accessibilityLabel={`منتجات ${c.company_name}`} onPress={() => set('merchantId', c.id)} style={[s.company, filters.merchantId === c.id && s.active]}>
-        {c.logo_url ? <Image source={{ uri: c.logo_url }} style={s.companyLogo} /> : <Ionicons name="business-outline" size={26} color={C.primary} />}
-        <Text numberOfLines={2} style={s.companyName}>{c.company_name}</Text>
-      </Pressable>)}
-    </ScrollView>
-    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.horizontal}>
-      <Chip title="كل التصنيفات" active={!filters.category} onPress={() => set('category', '')} />
-      {categories.map((c) => <Chip key={c.id} title={c.name} active={filters.category === c.name} onPress={() => set('category', c.name)} />)}
-    </ScrollView>
-    <View style={s.row}>{[['', 'الكل'], ['new', 'جديد'], ['used', 'مستعمل']].map(([v, label]) => <Chip key={v} title={label} active={filters.condition === v} onPress={() => set('condition', v)} />)}</View>
-    <View style={s.row}>{[['newest', 'الأحدث'], ['price_asc', 'الأرخص'], ['price_desc', 'الأغلى']].map(([v, label]) => <Chip key={v} title={label} active={filters.sortBy === v} onPress={() => set('sortBy', v)} />)}</View>
+    <TopBar navigation={navigation} />
+    <View style={s.catalogHeader}><Text style={s.title}>المنتجات</Text><Text style={s.catalogSubtitle}>تصفّح مستلزمات طب الأسنان واختر ما يناسبك</Text></View>
+    <View style={s.searchCard}>
+      <Text style={s.searchLabel}>ابحث عن منتج</Text>
+      <View style={s.searchRow}>
+        <View style={s.searchInputWrap}><Ionicons name="search-outline" size={20} color={C.muted} /><TextInput accessibilityLabel="البحث عن منتج" placeholder="اكتب اسم المنتج أو الشركة" placeholderTextColor={C.muted} value={search} onChangeText={setSearch} onSubmitEditing={submitSearch} returnKeyType="search" style={s.searchInput} />
+          {search.length > 0 && <Pressable accessibilityRole="button" accessibilityLabel="مسح البحث" onPress={() => { setSearch(''); if (filters.search) set('search', ''); }} hitSlop={8}><Ionicons name="close-circle" size={19} color={C.muted} /></Pressable>}
+        </View>
+        <Pressable accessibilityRole="button" onPress={submitSearch} android_ripple={{ color: 'rgba(255,255,255,0.22)' }} style={({ pressed }) => [s.searchButton, pressed && s.pressed]}><Ionicons name="search" size={17} color={C.card} /><Text style={s.searchButtonText}>بحث</Text></Pressable>
+      </View>
+    </View>
+    <View style={s.filterPanel}>
+      <View style={s.filterPanelHeader}>
+        <View style={s.filterPanelTitles}><Text style={s.filterPanelTitle}>تصفية وترتيب</Text><Text style={s.filterPanelSubtitle}>اختر الشركة والتصنيف وطريقة العرض</Text></View>
+        {hasActiveFilters && <Pressable accessibilityRole="button" onPress={resetFilters} android_ripple={{ color: 'rgba(37,99,235,0.12)' }} style={({ pressed }) => [s.resetButton, pressed && s.pressed]}><Ionicons name="refresh-outline" size={15} color={C.primary} /><Text style={s.resetText}>إعادة ضبط</Text></Pressable>}
+      </View>
+      <View style={s.filterSection}>
+        <FilterHeading icon="business-outline" title="الشركات" detail={`${companies.length + 1} خيارات`} />
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.companyFilters}>
+          <CatalogChip title="كل الشركات" active={!filters.merchantId} onPress={() => set('merchantId', '')} icon="apps-outline" />
+          {companies.map((c) => <Pressable key={c.id} accessibilityRole="button" accessibilityLabel={`منتجات ${c.company_name}`} accessibilityState={{ selected: filters.merchantId === c.id }} onPress={() => set('merchantId', c.id)} android_ripple={{ color: 'rgba(37,99,235,0.12)' }} style={({ pressed }) => [s.companyTile, filters.merchantId === c.id && s.companyTileActive, pressed && s.pressed]}>
+            {c.logo_url ? <Image source={{ uri: c.logo_url }} style={s.catalogCompanyLogo} /> : <View style={[s.companyIcon, filters.merchantId === c.id && s.companyIconActive]}><Ionicons name="business-outline" size={20} color={filters.merchantId === c.id ? C.card : C.primary} /></View>}
+            <Text numberOfLines={1} style={[s.catalogCompanyName, filters.merchantId === c.id && s.companyNameActive]}>{c.company_name}</Text>
+            {filters.merchantId === c.id && <Ionicons name="checkmark-circle" size={14} color={C.primary} />}
+          </Pressable>)}
+        </ScrollView>
+      </View>
+      <View style={s.filterDivider} />
+      <View style={s.filterSection}>
+        <FilterHeading icon="grid-outline" title="التصنيفات" detail={`${categories.length + 1} خيارات`} />
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.filterChips}>
+          <CatalogChip title="كل التصنيفات" active={!filters.category} onPress={() => set('category', '')} />
+          {categories.map((c) => <CatalogChip key={c.id} title={c.name} active={filters.category === c.name} onPress={() => set('category', c.name)} />)}
+        </ScrollView>
+      </View>
+      <View style={s.filterDivider} />
+      <View style={s.filterSection}>
+        <FilterHeading icon="pricetag-outline" title="حالة المنتج" detail="جديد أو مستعمل" />
+        <View style={s.filterChips}>{[['', 'الكل'], ['new', 'جديد'], ['used', 'مستعمل']].map(([v, label]) => <CatalogChip key={v} title={label} active={filters.condition === v} onPress={() => set('condition', v)} />)}</View>
+      </View>
+      <View style={s.filterDivider} />
+      <View style={s.filterSection}>
+        <FilterHeading icon="swap-vertical-outline" title="ترتيب النتائج" detail="حسب تفضيلك" />
+        <View style={s.filterChips}>{[['newest', 'الأحدث', 'time-outline'], ['price_asc', 'الأرخص', 'trending-down-outline'], ['price_desc', 'الأغلى', 'trending-up-outline']].map(([v, label, icon]) => <CatalogChip key={v} title={label} icon={icon} active={filters.sortBy === v} onPress={() => set('sortBy', v)} />)}</View>
+      </View>
+    </View>
     {error ? <><Text style={s.error}>{error}</Text><Btn title="إعادة المحاولة" secondary onPress={load} /></> : null}
-    <View style={s.grid}>{products.map((p) => <ProductCard key={p.id} product={p} onPress={() => navigation.navigate('Product', { id: p.id })} />)}</View>
+    <View style={s.resultsHeading}><View><Text style={s.resultsTitle}>المنتجات المتاحة</Text><Text style={s.resultsCount}>{products.length} نتيجة ظاهرة</Text></View><View style={s.resultsIcon}><Ionicons name="cube-outline" size={20} color={C.primary} /></View></View>
+    <View style={[s.grid, s.catalogGrid]}>{products.map((p) => <ProductCard key={p.id} product={p} catalog onPress={() => navigation.navigate('Product', { id: p.id })} />)}</View>
     {loading && <Text style={s.muted}>جارٍ تحميل المنتجات…</Text>}
     {!loading && !error && !products.length && <Text style={s.empty}>لا توجد منتجات مطابقة. جرّب بحثاً أو شركة أخرى.</Text>}
     {hasMore && <Btn title="عرض المزيد" disabled={loading} secondary onPress={() => setFilters((f) => ({ ...f, page: f.page + 1 }))} />}
@@ -298,18 +348,43 @@ export function CommerceCheckout({ navigation, route }) {
 }
 const s = StyleSheet.create({
   screen: { flex: 1, backgroundColor: C.bg }, content: { padding: 18, paddingBottom: 40 }, title: { color: C.ink, fontSize: 25, fontWeight: '900', textAlign: 'right', marginBottom: 12 },
+  catalogHeader: { marginBottom: 12 }, catalogSubtitle: { color: C.muted, fontSize: 13, lineHeight: 20, textAlign: 'right', marginTop: -5 },
+  searchCard: { backgroundColor: C.card, borderRadius: 18, borderWidth: 1, borderColor: C.border, padding: 14, marginBottom: 14, ...shadow },
+  searchLabel: { color: C.ink, fontSize: 14, fontWeight: '800', textAlign: 'right', marginBottom: 10 },
+  searchRow: { flexDirection: 'row-reverse', alignItems: 'center', gap: 9 }, searchInputWrap: { flex: 1, minHeight: 50, flexDirection: 'row-reverse', alignItems: 'center', gap: 8, borderWidth: 1, borderColor: C.border, borderRadius: 14, backgroundColor: C.bg, paddingHorizontal: 12 },
+  searchInput: { flex: 1, color: C.ink, minHeight: 48, textAlign: 'right', fontSize: 14 }, searchButton: { minHeight: 50, minWidth: 78, paddingHorizontal: 14, borderRadius: 14, backgroundColor: C.primary, flexDirection: 'row-reverse', alignItems: 'center', justifyContent: 'center', gap: 6, overflow: 'hidden' },
+  searchButtonText: { color: C.card, fontWeight: '800', fontSize: 14 }, pressed: { opacity: 0.84, transform: [{ scale: 0.97 }] },
+  filterPanel: { backgroundColor: C.card, borderRadius: 20, borderWidth: 1, borderColor: C.border, padding: 14, marginBottom: 18, ...shadow },
+  filterPanelHeader: { flexDirection: 'row-reverse', justifyContent: 'space-between', alignItems: 'center', marginBottom: 13 }, filterPanelTitles: { flex: 1 },
+  filterPanelTitle: { color: C.ink, fontSize: 17, fontWeight: '900', textAlign: 'right' }, filterPanelSubtitle: { color: C.muted, fontSize: 11, textAlign: 'right', marginTop: 3 },
+  resetButton: { minHeight: 36, paddingHorizontal: 10, borderRadius: 11, backgroundColor: '#eff6ff', flexDirection: 'row-reverse', alignItems: 'center', gap: 4, overflow: 'hidden' }, resetText: { color: C.primary, fontSize: 12, fontWeight: '800' },
+  filterSection: { paddingVertical: 5 }, filterHeading: { flexDirection: 'row-reverse', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 },
+  filterHeadingTitle: { flexDirection: 'row-reverse', alignItems: 'center', gap: 6 }, filterLabel: { color: C.ink, fontSize: 13, fontWeight: '800', textAlign: 'right' },
+  filterCount: { color: C.muted, fontSize: 11, textAlign: 'left' }, filterDivider: { height: 1, backgroundColor: C.border, marginVertical: 5 },
+  companyFilters: { flexDirection: 'row-reverse', alignItems: 'center', gap: 8, paddingVertical: 2 },
+  companyTile: { minHeight: 48, maxWidth: 150, flexDirection: 'row-reverse', alignItems: 'center', gap: 7, paddingHorizontal: 10, borderRadius: 13, borderWidth: 1, borderColor: C.border, backgroundColor: C.card, overflow: 'hidden' },
+  companyTileActive: { borderColor: C.primary, backgroundColor: '#eff6ff' }, companyIcon: { width: 29, height: 29, borderRadius: 9, backgroundColor: '#eff6ff', alignItems: 'center', justifyContent: 'center' },
+  companyIconActive: { backgroundColor: C.primary }, catalogCompanyLogo: { width: 28, height: 28, resizeMode: 'contain', borderRadius: 8 },
+  catalogCompanyName: { color: C.ink, textAlign: 'right', fontSize: 12, flexShrink: 1 }, companyNameActive: { color: C.primaryDark, fontWeight: '800' },
+  filterChips: { flexDirection: 'row-reverse', flexWrap: 'wrap', alignItems: 'center', gap: 7 },
+  catalogChip: { minHeight: 39, flexDirection: 'row-reverse', alignItems: 'center', justifyContent: 'center', gap: 6, paddingHorizontal: 11, borderRadius: 13, borderWidth: 1, borderColor: C.border, backgroundColor: C.bg, overflow: 'hidden' },
+  catalogChipActive: { borderColor: C.primary, backgroundColor: C.primary }, catalogChipText: { color: C.ink, fontSize: 12, fontWeight: '700' }, catalogChipTextActive: { color: C.card, fontWeight: '800' },
+  resultsHeading: { flexDirection: 'row-reverse', alignItems: 'center', justifyContent: 'space-between', marginTop: 2, marginBottom: 4 },
+  resultsTitle: { color: C.ink, textAlign: 'right', fontSize: 18, fontWeight: '900' }, resultsCount: { color: C.muted, textAlign: 'right', fontSize: 11, marginTop: 3 },
+  resultsIcon: { width: 38, height: 38, borderRadius: 13, backgroundColor: '#eff6ff', alignItems: 'center', justifyContent: 'center' },
   text: { color: C.ink, textAlign: 'right' }, section: { color: C.ink, fontSize: 20, fontWeight: '800', textAlign: 'right', marginVertical: 16 },
   label: { color: C.ink, fontWeight: '700', textAlign: 'right', marginBottom: 6 }, field: { marginBottom: 12 }, input: { backgroundColor: C.card, color: C.ink, borderWidth: 1, borderColor: C.border, borderRadius: 12, padding: 13, fontSize: 15, textAlign: 'right' },
-  multiline: { minHeight: 100, textAlignVertical: 'top' }, flex: { flex: 1 }, searchRow: { flexDirection: 'row-reverse', alignItems: 'center', gap: 10 },
+  multiline: { minHeight: 100, textAlignVertical: 'top' }, flex: { flex: 1 },
   horizontal: { flexDirection: 'row-reverse', alignItems: 'center', gap: 10, paddingVertical: 10 }, row: { flexDirection: 'row-reverse', flexWrap: 'wrap', gap: 9, alignItems: 'center', marginVertical: 8 },
   company: { width: 92, minHeight: 95, alignItems: 'center', justifyContent: 'center', backgroundColor: C.card, borderWidth: 1, borderColor: C.border, borderRadius: 14, padding: 8 },
   companyLogo: { width: 44, height: 44, resizeMode: 'contain' }, companyName: { color: C.ink, textAlign: 'center', fontSize: 12, marginTop: 6 },
   chip: { borderWidth: 1, borderColor: C.border, backgroundColor: C.card, borderRadius: 12, padding: 12 }, active: { borderColor: C.primary, backgroundColor: C.border },
   grid: { flexDirection: 'row-reverse', flexWrap: 'wrap', gap: 12, marginVertical: 14 }, productCard: { width: '48%', flexGrow: 1, maxWidth: '49%', backgroundColor: C.card, borderRadius: 16, padding: 10, borderWidth: 1, borderColor: C.border, marginBottom: 2 },
+  catalogGrid: { marginTop: 10 }, catalogProductCard: { borderRadius: 19, padding: 11, borderColor: '#e8edf5', ...shadow }, productCardPressed: { opacity: 0.91, transform: [{ scale: 0.985 }] },
   makerRow: { flexDirection: 'row-reverse', alignItems: 'center', gap: 4, marginBottom: 7 }, maker: { color: C.muted, fontSize: 11, flex: 1, textAlign: 'right' }, makerLogo: { width: 20, height: 20, resizeMode: 'contain' },
-  square: { width: '100%', aspectRatio: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: C.bg, borderRadius: 10, overflow: 'hidden' }, productImage: { width: '100%', height: '100%', resizeMode: 'contain' },
-  productName: { color: C.ink, fontSize: 15, lineHeight: 22, fontWeight: '800', textAlign: 'right', marginTop: 8, minHeight: 44 },
-  price: { color: C.primaryDark, fontSize: 16, fontWeight: '800', textAlign: 'right', marginVertical: 8 }, muted: { color: C.muted, textAlign: 'right', fontSize: 12, lineHeight: 20 },
+  square: { width: '100%', aspectRatio: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: C.bg, borderRadius: 10, overflow: 'hidden' }, catalogSquare: { borderRadius: 13, backgroundColor: '#f4f7fb' }, productImage: { width: '100%', height: '100%', resizeMode: 'contain' },
+  productName: { color: C.ink, fontSize: 15, lineHeight: 22, fontWeight: '800', textAlign: 'right', marginTop: 8, minHeight: 44 }, catalogProductName: { fontSize: 14, lineHeight: 21, marginTop: 10 },
+  price: { color: C.primaryDark, fontSize: 16, fontWeight: '800', textAlign: 'right', marginVertical: 8 }, catalogProductPrice: { fontSize: 15, marginBottom: 5 }, muted: { color: C.muted, textAlign: 'right', fontSize: 12, lineHeight: 20 }, catalogProductStock: { fontSize: 11 },
   card: { backgroundColor: C.card, borderWidth: 1, borderColor: C.border, borderRadius: 16, padding: 16, marginVertical: 8 }, btn: { backgroundColor: C.primary, borderRadius: 12, padding: 14, alignItems: 'center', marginVertical: 7 },
   btnText: { color: C.card, fontWeight: '800' }, secondary: { backgroundColor: C.card, borderWidth: 1, borderColor: C.primary }, secondaryText: { color: C.primary }, disabled: { opacity: 0.5 },
   error: { color: C.danger, textAlign: 'right', lineHeight: 23, marginVertical: 10 }, empty: { color: C.muted, textAlign: 'center', paddingVertical: 35 },
