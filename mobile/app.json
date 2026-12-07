@@ -28,7 +28,7 @@
       "expo-font"
     ],
     "extra": {
-      "apiUrl": "https://topdent-production-654a.up.railway.app/api"
+      "apiUrl": "https://topdent.onrender.com/api"
     }
   }
 }

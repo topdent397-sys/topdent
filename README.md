@@ -124,7 +124,7 @@ npm run dev:server
 NEXT_PUBLIC_API_URL=http://localhost:3000/api npm run dev:client
 ```
 
-The client never has a hard-coded production API URL. Set `NEXT_PUBLIC_API_URL` on the hosting platform to the deployed API URL followed by `/api`.
+The web client uses `https://topdent.onrender.com/api` as its production default. Set `NEXT_PUBLIC_API_URL` on the hosting platform if you need to override it; the value must end in `/api`.
 
 ## Verification
 

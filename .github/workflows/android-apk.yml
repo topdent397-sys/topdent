@@ -6,7 +6,7 @@ on:
       api_url:
         description: 'Backend API URL including /api'
         required: false
-        default: 'https://topdent-production-654a.up.railway.app/api'
+        default: 'https://topdent.onrender.com/api'
         type: string
   push:
     branches: [main]
@@ -23,7 +23,7 @@ jobs:
         working-directory: mobile
     env:
       NODE_ENV: production
-      EXPO_PUBLIC_API_URL: ${{ inputs.api_url || vars.TOPDENT_API_URL || 'https://topdent-production-654a.up.railway.app/api' }}
+      EXPO_PUBLIC_API_URL: ${{ inputs.api_url || vars.TOPDENT_API_URL || 'https://topdent.onrender.com/api' }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
