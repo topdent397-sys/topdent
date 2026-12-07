@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, Image, I18nManager, Linking, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { NavigationContainer, useFocusEffect } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
@@ -30,22 +30,66 @@ function Home({ navigation, user }) {
   const [products, setProducts] = useState([]);
   const [banners, setBanners] = useState([]);
   const [index, setIndex] = useState(0);
+  const [bannerWidth, setBannerWidth] = useState(0);
+  const [bannerDragging, setBannerDragging] = useState(false);
+  const bannerScrollRef = useRef(null);
+  const bannerWidthRef = useRef(0);
+  const bannerIndexRef = useRef(0);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState('');
   const load = useCallback(async () => {
     setRefreshing(true); setError('');
     try {
       const [p, b] = await Promise.all([api.get('/mobile/products?limit=8'), api.get('/catalog/banners')]);
-      setProducts(p.products || []); setBanners(b.banners || []); setIndex(0);
+      setProducts(p.products || []); setBanners(b.banners || []); setIndex(0); bannerIndexRef.current = 0;
     } catch (e) { setError(errorText(e)); } finally { setRefreshing(false); }
   }, []);
   useFocusEffect(useCallback(() => { load(); }, [load]));
+  const scrollBannerTo = useCallback((rawIndex, logicalIndex, animated = true) => {
+    bannerIndexRef.current = logicalIndex;
+    setIndex(logicalIndex);
+    bannerScrollRef.current?.scrollTo({ x: rawIndex * bannerWidthRef.current, animated });
+  }, []);
+  const handleBannerSettled = (event) => {
+    const width = bannerWidthRef.current;
+    if (!width || !banners.length) return;
+    const maxIndex = banners.length > 1 ? banners.length + 1 : banners.length - 1;
+    const rawIndex = Math.max(0, Math.min(maxIndex, Math.round(event.nativeEvent.contentOffset.x / width)));
+    let logicalIndex = rawIndex;
+    let snapIndex = rawIndex;
+    if (banners.length > 1) {
+      if (rawIndex === 0) { logicalIndex = banners.length - 1; snapIndex = banners.length; }
+      else if (rawIndex === banners.length + 1) { logicalIndex = 0; snapIndex = 1; }
+      else logicalIndex = rawIndex - 1;
+    }
+    bannerIndexRef.current = logicalIndex;
+    setIndex(logicalIndex);
+    setBannerDragging(false);
+    if (snapIndex !== rawIndex) requestAnimationFrame(() => bannerScrollRef.current?.scrollTo({ x: snapIndex * width, animated: false }));
+  };
+  const handleBannerLayout = (event) => {
+    const width = event.nativeEvent.layout.width;
+    bannerWidthRef.current = width;
+    setBannerWidth((current) => current === width ? current : width);
+  };
   useEffect(() => {
-    if (banners.length < 2) return;
-    const timer = setInterval(() => setIndex((i) => (i + 1) % banners.length), 6000);
-    return () => clearInterval(timer);
-  }, [banners.length]);
-  const move = (delta) => setIndex((i) => (i + delta + banners.length) % banners.length);
+    if (!banners.length || !bannerWidth) return;
+    const logicalIndex = Math.min(bannerIndexRef.current, banners.length - 1);
+    const rawIndex = banners.length > 1 ? logicalIndex + 1 : logicalIndex;
+    bannerIndexRef.current = logicalIndex;
+    setIndex(logicalIndex);
+    bannerScrollRef.current?.scrollTo({ x: rawIndex * bannerWidth, animated: false });
+  }, [banners, bannerWidth]);
+  useEffect(() => {
+    if (banners.length < 2 || !bannerWidth || bannerDragging) return undefined;
+    const timer = setTimeout(() => {
+      const current = bannerIndexRef.current;
+      const next = (current + 1) % banners.length;
+      const rawIndex = next === 0 ? banners.length + 1 : next + 1;
+      scrollBannerTo(rawIndex, next, true);
+    }, 6000);
+    return () => clearTimeout(timer);
+  }, [banners.length, bannerWidth, bannerDragging, index, scrollBannerTo]);
   const openBanner = async (banner) => {
     if (banner.product_id) return navigation.navigate('Product', { id: banner.product_id });
     if (banner.offer_id) return navigation.navigate('OfferDetail', { id: banner.offer_id });
@@ -60,22 +104,24 @@ function Home({ navigation, user }) {
     }
     navigation.navigate('Offers');
   };
-  const active = banners[index];
+  const displayBanners = banners.length > 1 ? [banners[banners.length - 1], ...banners, banners[0]] : banners;
   return <ScrollView style={s.screen} contentContainerStyle={s.content} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={load} />}>
     <TopBar navigation={navigation} />
     <Text style={s.title}>كل ما تحتاجه لطب الأسنان</Text>
     <Text style={s.subtitle}>منتجات جديدة ومستعملة بإدارة TopDent</Text>
     {error ? <Pressable onPress={load}><Text style={s.error}>{error} · إعادة المحاولة</Text></Pressable> : null}
-    {active && <View>
-      <Pressable testID="home-banner" onPress={() => openBanner(active)} style={s.banner}>
-        <Image source={{ uri: active.image_url }} style={s.bannerImage} />
-        <View style={s.caption}><Text style={s.captionText}>{active.title || 'عروض TopDent'}</Text></View>
-      </Pressable>
-      {banners.length > 1 && <View style={s.bannerControls}>
-        <Pressable accessibilityRole="button" accessibilityLabel="البنر السابق" onPress={() => move(-1)} style={s.icon}><Ionicons name="chevron-forward" size={24} color={colors.primary} /></Pressable>
-        <View style={s.dots}>{banners.map((b, i) => <Pressable key={b.id || i} accessibilityRole="button" accessibilityLabel={`البنر ${i + 1}`} accessibilityState={{ selected: index === i }} onPress={() => setIndex(i)} style={s.dotTarget}><View style={[s.dot, index === i && s.activeDot]} /></Pressable>)}</View>
-        <Pressable accessibilityRole="button" accessibilityLabel="البنر التالي" onPress={() => move(1)} style={s.icon}><Ionicons name="chevron-back" size={24} color={colors.primary} /></Pressable>
-      </View>}
+    {!!banners.length && <View style={s.bannerViewport} onLayout={handleBannerLayout}>
+      <ScrollView ref={bannerScrollRef} style={{ direction: 'ltr' }} horizontal pagingEnabled bounces={false} showsHorizontalScrollIndicator={false} onScrollBeginDrag={() => setBannerDragging(true)} onScrollEndDrag={handleBannerSettled} onMomentumScrollEnd={handleBannerSettled}>
+        {displayBanners.map((banner, rawIndex) => {
+          const logicalIndex = banners.length > 1 ? (rawIndex === 0 ? banners.length - 1 : rawIndex === banners.length + 1 ? 0 : rawIndex - 1) : rawIndex;
+          const isRealSlide = banners.length < 2 || (rawIndex > 0 && rawIndex <= banners.length);
+          return <Pressable key={`${banner.id || 'banner'}-${rawIndex}`} testID={isRealSlide && logicalIndex === index ? 'home-banner' : undefined} accessibilityRole="button" accessibilityLabel={banner.title || 'عروض TopDent'} onPress={() => openBanner(banner)} style={[s.bannerSlide, { width: bannerWidth || '100%' }]}>
+            <Image source={{ uri: banner.image_url }} style={s.bannerImage} />
+            <View style={s.caption}><Text style={s.captionText}>{banner.title || 'عروض TopDent'}</Text></View>
+          </Pressable>;
+        })}
+      </ScrollView>
+      {banners.length > 1 && <View pointerEvents="none" style={s.bannerDots}>{banners.map((banner, i) => <View key={banner.id || i} style={[s.dot, index === i && s.activeDot]} />)}</View>}
     </View>}
     <View style={s.quick}>
       {[...(!accessFor(user).driver ? [['Sell', 'اعرض منتجك', 'add-circle-outline']] : []), ['Offers', 'العروض', 'pricetag-outline'], ['Rentals', 'الاستئجار', 'repeat-outline']].map(([screen, label, icon]) => <Pressable key={screen} onPress={() => navigation.navigate(screen)} style={s.quickItem}><Ionicons name={icon} size={26} color={colors.primary} /><Text style={s.text}>{label}</Text></Pressable>)}
@@ -170,10 +216,11 @@ const s = StyleSheet.create({
   title: { fontSize: 25, fontWeight: '900', textAlign: 'right', color: colors.ink }, subtitle: { color: colors.muted, textAlign: 'right', lineHeight: 23, marginVertical: 10 },
   text: { color: colors.ink, textAlign: 'right', fontWeight: '700' }, section: { color: colors.ink, textAlign: 'right', fontSize: 21, fontWeight: '800', marginVertical: 18 },
   error: { color: colors.danger, textAlign: 'right', paddingVertical: 12 }, grid: { flexDirection: 'row-reverse', flexWrap: 'wrap', gap: 12 },
-  banner: { height: 180, borderRadius: 18, overflow: 'hidden', marginTop: 12 }, bannerImage: { width: '100%', height: '100%' },
+  bannerViewport: { height: 180, borderRadius: 18, overflow: 'hidden', marginTop: 12, position: 'relative' },
+  bannerSlide: { height: '100%', overflow: 'hidden' }, bannerImage: { width: '100%', height: '100%' },
   caption: { position: 'absolute', bottom: 0, left: 0, right: 0, backgroundColor: 'rgba(0,0,0,0.45)', padding: 14 }, captionText: { color: colors.card, textAlign: 'right', fontWeight: '800' },
-  bannerControls: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }, icon: { minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
-  dots: { flexDirection: 'row' }, dotTarget: { padding: 10 }, dot: { width: 7, height: 7, borderRadius: 4, backgroundColor: colors.border }, activeDot: { backgroundColor: colors.primary, width: 20 },
+  bannerDots: { position: 'absolute', top: 10, left: 10, flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 8, paddingVertical: 6, borderRadius: 12, backgroundColor: 'rgba(15,23,42,0.38)' },
+  dot: { width: 6, height: 6, borderRadius: 4, backgroundColor: 'rgba(255,255,255,0.62)' }, activeDot: { backgroundColor: '#fff', width: 17 },
   quick: { flexDirection: 'row-reverse', gap: 8, marginTop: 12 }, quickItem: { flex: 1, backgroundColor: colors.card, borderRadius: 14, padding: 12, alignItems: 'center', gap: 10 },
   menu: { padding: 18, backgroundColor: colors.card, borderRadius: 14, marginVertical: 7 }
 });
