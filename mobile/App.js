@@ -11,7 +11,7 @@ import api, { errorText, onSessionExpired } from './src/api';
 import { colors } from './src/theme';
 import { Favorites, ForgotPassword, MoreMenu, NotificationsScreen, OfferDetail, Offers, ProfileScreen, RentalsScreen } from './src/expandedScreens';
 import { InvoiceDetail, OperationsScreen } from './src/operationsScreens';
-import { CommerceCart, CommerceCheckout, CommerceProduct, CommerceProducts, ProductCard } from './src/commerceScreens';
+import { CommerceCart, CommerceCheckout, CommerceProduct, CommerceProducts, CompanyStrip, ProductCard } from './src/commerceScreens';
 import { AdminFormsScreen } from './src/adminScreens';
 import { AdvancedAdminScreen } from './src/advancedAdminScreens';
 import { AssignDriverScreen, OrderDetailScreen, ProductEditScreen, RecordDetailScreen, RoleAssignmentScreen } from './src/coreAdminScreens';
@@ -28,6 +28,7 @@ const Tabs = createBottomTabNavigator();
 
 function Home({ navigation, user }) {
   const [products, setProducts] = useState([]);
+  const [companies, setCompanies] = useState([]);
   const [banners, setBanners] = useState([]);
   const [index, setIndex] = useState(0);
   const [bannerWidth, setBannerWidth] = useState(0);
@@ -35,13 +36,15 @@ function Home({ navigation, user }) {
   const bannerScrollRef = useRef(null);
   const bannerWidthRef = useRef(0);
   const bannerIndexRef = useRef(0);
+  const companyFilterKey = useRef(0);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState('');
   const load = useCallback(async () => {
     setRefreshing(true); setError('');
     try {
-      const [p, b] = await Promise.all([api.get('/mobile/products?limit=8'), api.get('/catalog/banners')]);
+      const [p, b, c] = await Promise.all([api.get('/mobile/products?limit=8'), api.get('/catalog/banners'), api.get('/catalog/companies').catch(() => ({ companies: [] }))]);
       setProducts(p.products || []); setBanners(b.banners || []); setIndex(0); bannerIndexRef.current = 0;
+      setCompanies((c.companies || []).filter((company) => !company.is_personal_seller));
     } catch (e) { setError(errorText(e)); } finally { setRefreshing(false); }
   }, []);
   useFocusEffect(useCallback(() => { load(); }, [load]));
@@ -126,6 +129,7 @@ function Home({ navigation, user }) {
     <View style={s.quick}>
       {[...(!accessFor(user).driver ? [['Sell', 'اعرض منتجك', 'add-circle-outline']] : []), ['Offers', 'العروض', 'pricetag-outline'], ['Rentals', 'الاستئجار', 'repeat-outline']].map(([screen, label, icon]) => <Pressable key={screen} onPress={() => navigation.navigate(screen)} style={s.quickItem}><Ionicons name={icon} size={26} color={colors.primary} /><Text style={s.text}>{label}</Text></Pressable>)}
     </View>
+    <CompanyStrip companies={companies} title="تسوّق حسب الشركة" onSelect={(company) => navigation.navigate('Products', { merchantId: company.id, companyFilterKey: ++companyFilterKey.current })} />
     <Text style={s.section}>منتجات مختارة لك</Text>
     <View style={s.grid}>{products.map((p) => <ProductCard key={p.id} product={p} onPress={() => navigation.navigate('Product', { id: p.id })} />)}</View>
     {!refreshing && !products.length && !error && <Text style={s.subtitle}>لا توجد منتجات حالياً.</Text>}

@@ -44,7 +44,28 @@ export function ProductCard({ product, onPress, catalog = false }) {
     <Text style={[s.muted, catalog && s.catalogProductStock]}>{product.stock_quantity > 0 ? `${product.stock_quantity} قطعة متوفرة` : 'نفد المخزون'}</Text>
   </Pressable>;
 }
-export function CommerceProducts({ navigation }) {
+export function CompanyStrip({ companies = [], selectedCompanyId = '', includeAll = false, title = 'الشركات', onSelect }) {
+  const companyName = (company) => company?.company_name || company?.name || 'شركة';
+  if (!companies.length) return null;
+  const renderCompany = (company, key, selected, onPress, label) => <Pressable key={key} testID={`company-${key}`} accessibilityRole="button" accessibilityLabel={label} accessibilityHint="عرض منتجات هذه الشركة" accessibilityState={{ selected }} onPress={onPress} android_ripple={{ color: 'rgba(37,99,235,0.10)' }} style={({ pressed }) => [s.companyCard, selected && s.companyCardSelected, pressed && s.companyCardPressed]}>
+    <View style={[s.companyLogoWrap, selected && s.companyLogoWrapSelected]}>
+      {company?.logo_url ? <Image source={{ uri: company.logo_url }} style={s.companyLogo} /> : <Ionicons name="business-outline" size={23} color={selected ? C.primary : C.muted} />}
+    </View>
+    <Text numberOfLines={1} style={[s.companyName, selected && s.companyNameSelected]}>{label}</Text>
+  </Pressable>;
+  return <View style={s.companySection}>
+    <View style={s.companyHeader}><Text style={s.companyHeading}>{title}</Text><Text style={s.companyCount}>{companies.length} شركة</Text></View>
+    <ScrollView style={s.companyScroller} horizontal showsHorizontalScrollIndicator={false} nestedScrollEnabled directionalLockEnabled contentContainerStyle={s.companyStrip}>
+      {includeAll && renderCompany(null, 'all', !selectedCompanyId, () => onSelect?.(null), 'كل الشركات')}
+      {companies.map((company) => {
+        const selected = String(company.id) === String(selectedCompanyId);
+        const label = companyName(company);
+        return renderCompany(company, company.id, selected, () => onSelect?.(company), label);
+      })}
+    </ScrollView>
+  </View>;
+}
+export function CommerceProducts({ navigation, route }) {
   const window = useWindowDimensions();
   const [products, setProducts] = useState([]);
   const [companies, setCompanies] = useState([]);
@@ -59,6 +80,12 @@ export function CommerceProducts({ navigation }) {
   const generation = useRef(0);
   const filterButtons = useRef({});
   const set = (key, value) => setFilters((f) => ({ ...f, [key]: value, page: 1 }));
+  useEffect(() => {
+    const companyId = route?.params?.merchantId;
+    if (companyId == null || route?.params?.companyFilterKey == null) return;
+    setSearch('');
+    setFilters({ search: '', merchantId: companyId, category: '', condition: '', sortBy: 'newest', page: 1 });
+  }, [route?.params?.companyFilterKey, route?.params?.merchantId]);
   const load = useCallback(async () => {
     const request = ++generation.current;
     setLoading(true); setError('');
@@ -92,7 +119,7 @@ export function CommerceProducts({ navigation }) {
       setMenuAnchor({ x: window.width / 2 - 44, y: 180, width: 88, height: 54 }); setOpenFilter(key);
     }
   };
-  const selectedCompany = companies.find((company) => company.id === filters.merchantId);
+  const selectedCompany = companies.find((company) => String(company.id) === String(filters.merchantId));
   const buttonData = [
     { key: 'company', label: 'الشركة', value: selectedCompany?.company_name || 'كل الشركات', icon: 'business-outline', active: Boolean(filters.merchantId) },
     { key: 'category', label: 'التصنيف', value: filters.category || 'كل التصنيفات', icon: 'grid-outline', active: Boolean(filters.category) },
@@ -118,6 +145,12 @@ export function CommerceProducts({ navigation }) {
     set(key, option.value);
     setOpenFilter(null);
   };
+  const selectCompanyFromStrip = (company) => {
+    setOpenFilter(null);
+    if (!company) { set('merchantId', ''); return; }
+    setSearch('');
+    setFilters({ search: '', merchantId: company.id, category: '', condition: '', sortBy: 'newest', page: 1 });
+  };
   return <>
     <ScrollView style={s.screen} contentContainerStyle={s.content} keyboardShouldPersistTaps="handled" refreshControl={<RefreshControl refreshing={loading} onRefresh={load} />} onScrollBeginDrag={() => setOpenFilter(null)}>
       <TopBar navigation={navigation} />
@@ -128,6 +161,7 @@ export function CommerceProducts({ navigation }) {
         </View>
         <Pressable accessibilityRole="button" onPress={submitSearch} android_ripple={{ color: 'rgba(255,255,255,0.22)' }} style={({ pressed }) => [s.searchButton, pressed && s.pressed]}><Ionicons name="search" size={16} color={C.card} /><Text style={s.searchButtonText}>بحث</Text></Pressable>
       </View>
+      <CompanyStrip companies={companies} selectedCompanyId={filters.merchantId} includeAll onSelect={selectCompanyFromStrip} title="الشركات" />
       <View style={s.filterHeader}>
         <Text style={s.filterHeaderText}>الفلاتر</Text>
         {hasActiveFilters && <Pressable accessibilityRole="button" accessibilityLabel="إعادة ضبط الفلاتر" onPress={resetFilters} style={({ pressed }) => [s.resetButton, pressed && s.pressed]}><Ionicons name="refresh-outline" size={14} color={C.primary} /><Text style={s.resetText}>مسح</Text></Pressable>}
@@ -400,8 +434,15 @@ const s = StyleSheet.create({
   label: { color: C.ink, fontWeight: '700', textAlign: 'right', marginBottom: 6 }, field: { marginBottom: 12 }, input: { backgroundColor: C.card, color: C.ink, borderWidth: 1, borderColor: C.border, borderRadius: 12, padding: 13, fontSize: 15, textAlign: 'right' },
   multiline: { minHeight: 100, textAlignVertical: 'top' }, flex: { flex: 1 },
   horizontal: { flexDirection: 'row-reverse', alignItems: 'center', gap: 10, paddingVertical: 10 }, row: { flexDirection: 'row-reverse', flexWrap: 'wrap', gap: 9, alignItems: 'center', marginVertical: 8 },
-  company: { width: 92, minHeight: 95, alignItems: 'center', justifyContent: 'center', backgroundColor: C.card, borderWidth: 1, borderColor: C.border, borderRadius: 14, padding: 8 },
-  companyLogo: { width: 44, height: 44, resizeMode: 'contain' }, companyName: { color: C.ink, textAlign: 'center', fontSize: 12, marginTop: 6 },
+  companySection: { marginTop: 11, marginBottom: 2 },
+  companyHeader: { flexDirection: 'row-reverse', alignItems: 'center', justifyContent: 'space-between', marginBottom: 7 },
+  companyHeading: { color: C.ink, fontSize: 13, fontWeight: '800', textAlign: 'right' }, companyCount: { color: C.muted, fontSize: 10, textAlign: 'left' },
+  companyScroller: { direction: 'rtl' }, companyStrip: { direction: 'rtl', flexDirection: 'row', alignItems: 'stretch', gap: 7, paddingHorizontal: 1, paddingBottom: 3 },
+  companyCard: { width: 76, minHeight: 86, alignItems: 'center', justifyContent: 'center', backgroundColor: C.card, borderWidth: 1, borderColor: '#e8edf5', borderRadius: 14, paddingHorizontal: 5, paddingVertical: 7 },
+  companyCardSelected: { backgroundColor: '#eff6ff', borderColor: C.primary }, companyCardPressed: { opacity: 0.82, transform: [{ scale: 0.97 }] },
+  companyLogoWrap: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center', backgroundColor: '#f3f6fb', borderRadius: 12, overflow: 'hidden' },
+  companyLogoWrapSelected: { backgroundColor: '#dbeafe' }, companyLogo: { width: 35, height: 35, resizeMode: 'contain' },
+  companyName: { width: '100%', color: C.ink, textAlign: 'center', fontSize: 10, lineHeight: 13, fontWeight: '700', marginTop: 5 }, companyNameSelected: { color: C.primaryDark, fontWeight: '900' },
   chip: { borderWidth: 1, borderColor: C.border, backgroundColor: C.card, borderRadius: 12, padding: 12 }, active: { borderColor: C.primary, backgroundColor: C.border },
   grid: { flexDirection: 'row-reverse', flexWrap: 'wrap', gap: 12, marginVertical: 14 }, productCard: { width: '48%', flexGrow: 1, maxWidth: '49%', backgroundColor: C.card, borderRadius: 16, padding: 10, borderWidth: 1, borderColor: C.border, marginBottom: 2 },
   catalogGrid: { marginTop: 10 }, catalogProductCard: { borderRadius: 19, padding: 11, borderColor: '#e8edf5', ...shadow }, productCardPressed: { opacity: 0.91, transform: [{ scale: 0.985 }] },
