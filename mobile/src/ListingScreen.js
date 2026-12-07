@@ -105,6 +105,7 @@ export default function ListingScreen({ route, navigation, user }) {
     <Text style={s.title}>{id ? 'تعديل المنتج' : 'عرض منتج للبيع'}</Text>
     <Text style={s.hint}>تراجع TopDent المنتجات والتعديلات قبل نشرها. بيانات التواصل خاصة بفريق إدارة الطلبات.</Text>
     <View style={s.row}>{[['new', 'جديد'], ['used', 'مستعمل']].map(([v, label]) => <Choice key={v} label={label} active={form.condition === v} onPress={() => set('condition', v)} />)}</View>
+    {form.condition === 'used' && <Field label="مدة الاستخدام بالأشهر" value={form.usageDurationMonths} onChange={(v) => set('usageDurationMonths', v)} numeric />}
     {[
       ['name', 'اسم المنتج العربي'], ['nameEn', 'الاسم الأجنبي'], ['description', 'وصف المنتج', false, true],
       ['price', 'السعر', true], ['stockQuantity', 'عدد القطع', true], ['manufacturer', 'الشركة المصنعة'],
@@ -120,7 +121,6 @@ export default function ListingScreen({ route, navigation, user }) {
     <Text style={s.label}>إمكانية توفير التوصيل لفريق TopDent</Text>
     {[['deliveryInsideProvince', 'داخل المحافظة'], ['deliveryOutsideProvince', 'خارج المحافظة']].map(([key, label]) => <Choice key={key} label={`${form[key] ? '✓' : '—'} ${label}`} active={form[key]} onPress={() => set(key, !form[key])} />)}
     {form.condition === 'used' && <>
-      <Field label="مدة الاستخدام بالأشهر" value={form.usageDurationMonths} onChange={(v) => set('usageDurationMonths', v)} numeric />
       <Choice label="أقر بمطابقة الصور والوصف لحالة المنتج" active={form.sellerDeclaration} onPress={() => set('sellerDeclaration', !form.sellerDeclaration)} />
       <Choice label="أوافق على شروط ورسوم المنصة" active={form.platformFeeAccepted} onPress={() => set('platformFeeAccepted', !form.platformFeeAccepted)} />
     </>}
