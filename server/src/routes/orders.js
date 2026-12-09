@@ -9,6 +9,7 @@ import { assertOrderAccess, getOrderWithRelations, roleCanTransition, transition
 import { assertCompanyScope } from '../middleware/scope.js';
 import { assignDriverSchema, createOrderSchema, driverProofSchema, idParamsSchema, moneyReceiptSchema, orderQuoteSchema, orderStatusSchema } from '../validation/schemas.js';
 import { groupMobileDeliveries } from '../lib/mobileCommerce.js';
+import { calculateMultiStopShippingRoute } from '../lib/mapboxRouting.js';
 
 const router = express.Router();
 const nowIso = () => new Date().toISOString();
@@ -104,12 +105,15 @@ function groupLines(lines) {
   return [...groups.values()];
 }
 
-export async function buildQuote({ items, deliverySpeed, province, discountCode, userId, mobileCheckout = false }) {
+export async function buildQuote({ items, deliverySpeed = 'normal', province = 'دمشق', discountCode, userId, mobileCheckout = false, customerLocation = null }) {
   const lines = await collectCheckoutLines(items);
   const groups = groupLines(lines);
   const discountInfo = await eligibleDiscount(discountCode, userId, lines);
   const merchantQuotes = [];
-  const mobileDelivery = mobileCheckout ? groupMobileDeliveries(await Promise.all(lines.map(async (line) => {
+  const routeDelivery = (mobileCheckout && customerLocation)
+    ? await calculateMultiStopShippingRoute({ lines, customerLocation })
+    : null;
+  const mobileDelivery = (!routeDelivery && mobileCheckout) ? groupMobileDeliveries(await Promise.all(lines.map(async (line) => {
     const delivery = await deliveryQuoteForMerchant(
       { ...line.product.merchant, province: line.product.seller_province || line.product.merchant.province },
       deliverySpeed, province, 'platform', [line]
@@ -118,7 +122,22 @@ export async function buildQuote({ items, deliverySpeed, province, discountCode,
   })), deliverySpeed) : null;
   for (const group of groups) {
     const provider = group.lines.some((line) => line.product.delivery_provider === 'platform') ? 'platform' : (group.lines.some((line) => line.product.delivery_provider === 'merchant') ? 'merchant' : 'auto');
-    const delivery = mobileDelivery ? {
+    const delivery = routeDelivery ? {
+      cost: routeDelivery.charges.get(group.merchant.id) || 0,
+      snapshot: {
+        provider: 'platform_mapbox',
+        providerName: 'TopDent',
+        speed: deliverySpeed,
+        customerProvince: province,
+        cost: routeDelivery.charges.get(group.merchant.id) || 0,
+        totalRouteShippingCost: routeDelivery.totalShippingCost,
+        totalDistanceKm: routeDelivery.route.totalDistanceKm,
+        pricePerKm: routeDelivery.route.pricePerKm,
+        sharedDelivery: true,
+        route: routeDelivery.route,
+        capturedAt: nowIso()
+      }
+    } : mobileDelivery ? {
       cost: mobileDelivery.charges.get(group.merchant.id) || 0,
       snapshot: { provider: 'platform', providerName: 'TopDent', speed: deliverySpeed, customerProvince: province, cost: mobileDelivery.charges.get(group.merchant.id) || 0, sharedDelivery: true, capturedAt: nowIso() }
     } : await deliveryQuoteForMerchant(group.merchant, deliverySpeed, province, provider, group.lines);
@@ -137,7 +156,24 @@ export async function buildQuote({ items, deliverySpeed, province, discountCode,
   const subtotal = merchantQuotes.reduce((total, quote) => total + quote.subtotal, 0);
   const discountAmount = merchantQuotes.reduce((total, quote) => total + quote.discountAmount, 0);
   const deliveryCost = merchantQuotes.reduce((total, quote) => total + quote.delivery.cost, 0);
-  return { lines, merchantQuotes, discountInfo, subtotal, discountAmount, deliveryCost, total: subtotal - discountAmount + deliveryCost, ...(mobileDelivery ? { deliveryGroups: mobileDelivery.deliveryGroups } : {}) };
+  const routeDeliveryGroups = routeDelivery ? [{
+    id: `route:${routeDelivery.route.totalDistanceKm}`,
+    speed: deliverySpeed,
+    speedLabel: `مسار السائق (${routeDelivery.route.totalDistanceKm} كم)`,
+    deliveryCost: routeDelivery.totalShippingCost,
+    items: lines.map((line) => ({ productId: line.product.id, name: line.product.name, quantity: line.quantity }))
+  }] : null;
+  return {
+    lines,
+    merchantQuotes,
+    discountInfo,
+    subtotal,
+    discountAmount,
+    deliveryCost,
+    total: subtotal - discountAmount + deliveryCost,
+    ...(routeDelivery ? { route: routeDelivery.route, deliveryGroups: routeDeliveryGroups } : {}),
+    ...(mobileDelivery ? { deliveryGroups: mobileDelivery.deliveryGroups } : {})
+  };
 }
 
 router.post('/quote', verifyToken, requireRole(['customer']), validate({ body: orderQuoteSchema }), asyncHandler(async (req, res) => {
@@ -148,9 +184,32 @@ router.post('/quote', verifyToken, requireRole(['customer']), validate({ body: o
   });
 }));
 
+async function notifyPlatformAdmins(title, message, orderId) {
+  try {
+    const [{ data: legacyAdmins }, { data: rbacAdmins }] = await Promise.all([
+      supabaseAdmin.from('users').select('id').eq('role', 'admin').eq('is_active', true),
+      supabaseAdmin.from('user_role_assignments').select('user_id, role:roles!inner(key)').eq('is_active', true).in('role.key', ['platform_owner', 'platform_admin'])
+    ]);
+    const adminIds = [...new Set([
+      ...(legacyAdmins || []).map((u) => u.id),
+      ...(rbacAdmins || []).map((r) => r.user_id)
+    ])].filter(Boolean);
+    for (const adminId of adminIds) {
+      await notify(adminId, 'admin_new_order', title, message, orderId);
+    }
+  } catch (err) {
+    console.warn('notifyPlatformAdmins skipped:', err?.message || err);
+  }
+}
+
 export const createOrderHandler = asyncHandler(async (req, res) => {
   const request = req.body;
-  const quote = await buildQuote({ ...request, userId: req.user.id, mobileCheckout: req.mobileCheckout === true });
+  const quote = await buildQuote({
+    ...request,
+    userId: req.user.id,
+    mobileCheckout: req.mobileCheckout === true,
+    customerLocation: request.customerLocation || null
+  });
   const reserved = [];
   const createdOrderIds = [];
   let discountConsumed = false;
@@ -189,7 +248,16 @@ export const createOrderHandler = asyncHandler(async (req, res) => {
       payment_reference: request.paymentReference || null,
       discount_code: request.discountCode || null,
       notes: request.notes || null,
-      price_snapshot: { currency: 'SYP', subtotal: quote.subtotal, discount: quote.discountAmount, delivery: quote.deliveryCost, total: quote.total, capturedAt: nowIso(), ...(req.mobileCheckout ? { deliveryGroups: quote.deliveryGroups } : {}) }
+      price_snapshot: {
+        currency: 'SYP',
+        subtotal: quote.subtotal,
+        discount: quote.discountAmount,
+        delivery: quote.deliveryCost,
+        total: quote.total,
+        capturedAt: nowIso(),
+        ...(req.mobileCheckout ? { deliveryGroups: quote.deliveryGroups } : {}),
+        ...(quote.route ? { route: quote.route } : {})
+      }
     };
     const { data: parentOrder, error: parentError } = await supabaseAdmin.from('orders').insert(parent).select().single();
     if (parentError) throw parentError;
@@ -224,7 +292,15 @@ export const createOrderHandler = asyncHandler(async (req, res) => {
         discount_code: group.discountAmount ? request.discountCode || null : null,
         notes: request.notes || null,
         delivery_rate_snapshot: group.delivery.snapshot,
-        price_snapshot: { currency: 'SYP', subtotal: group.subtotal, discount: group.discountAmount, delivery: group.delivery.cost, total: group.total, capturedAt: nowIso() }
+        price_snapshot: {
+          currency: 'SYP',
+          subtotal: group.subtotal,
+          discount: group.discountAmount,
+          delivery: group.delivery.cost,
+          total: group.total,
+          capturedAt: nowIso(),
+          ...(quote.route ? { route: quote.route } : {})
+        }
       };
       const { data: childOrder, error: childError } = await supabaseAdmin.from('orders').insert(child).select().single();
       if (childError) throw childError;
@@ -245,7 +321,17 @@ export const createOrderHandler = asyncHandler(async (req, res) => {
       const { error: itemsError } = await supabaseAdmin.from('order_items').insert(entries);
       if (itemsError) throw itemsError;
       await supabaseAdmin.from('order_status_history').insert({ order_id: childOrder.id, from_status: null, to_status: 'new', changed_by: req.user.id, reason: 'إنشاء الطلب' });
-      await notify(group.merchant.user_id, 'new_order', 'طلب جديد', `لديك طلب جديد رقم ${childNumber}`, childOrder.id);
+      const itemsText = group.lines.map((line) => `${line.product.name} (×${line.quantity})`).join('، ');
+      const merchantMessage = req.mobileCheckout
+        ? `تم طلب المنتجات التالية (طلب رقم ${childNumber}): ${itemsText}. سائق تطبيق TopDent سيأتي لاستلام المنتجات من موقعكم خلال 1 إلى 3 أيام، وسيصلكم إشعار قبل توجه السائق إليكم.`
+        : `لديك طلب جديد رقم ${childNumber}`;
+      await notify(
+        group.merchant.user_id,
+        'new_order',
+        req.mobileCheckout ? 'طلب منتج جديد — استلام عبر سائق TopDent' : 'طلب جديد',
+        merchantMessage,
+        childOrder.id
+      );
     }
     await supabaseAdmin.from('order_status_history').insert({ order_id: parentOrder.id, from_status: null, to_status: 'new', changed_by: req.user.id, reason: 'إنشاء الطلب المجمع' });
 
@@ -266,8 +352,27 @@ export const createOrderHandler = asyncHandler(async (req, res) => {
     const { error: cartError } = await supabaseAdmin.from('cart_items').delete().eq('user_id', req.user.id).in('product_id', quote.lines.map((line) => line.product.id));
     if (cartError) throw cartError;
     await notify(req.user.id, 'order_created', 'تم إنشاء طلبك', `تم إنشاء الطلب رقم ${parentNumber} بنجاح`, parentOrder.id);
-    await audit(req.user.id, 'order_created', 'order', parentOrder.id, { merchantOrders: quote.merchantQuotes.length, total: quote.total, currency: 'SYP' });
-    res.status(201).json({ message: 'تم إنشاء الطلب بنجاح', orderId: parentOrder.id, orderNumber: parentNumber, total: quote.total, currency: 'SYP', merchantOrderCount: quote.merchantQuotes.length });
+    if (req.mobileCheckout) {
+      const routeSummary = quote.route
+        ? ` | المسافة: ${quote.route.totalDistanceKm} كم | الشحن: ${quote.deliveryCost} ل.س | نقاط الاستلام: ${quote.route.pickupStops.length}`
+        : '';
+      await notifyPlatformAdmins(
+        'طلب كامل جديد مع مسار التوصيل',
+        `طلب رقم ${parentNumber} من ${request.customerName} (${quote.lines.length} منتج من ${quote.merchantQuotes.length} شركة) بإجمالي ${quote.total} ل.س${routeSummary}.`,
+        parentOrder.id
+      );
+    }
+    await audit(req.user.id, 'order_created', 'order', parentOrder.id, { merchantOrders: quote.merchantQuotes.length, total: quote.total, currency: 'SYP', hasRoute: Boolean(quote.route) });
+    res.status(201).json({
+      message: 'تم إنشاء الطلب بنجاح',
+      orderId: parentOrder.id,
+      orderNumber: parentNumber,
+      total: quote.total,
+      deliveryCost: quote.deliveryCost,
+      currency: 'SYP',
+      merchantOrderCount: quote.merchantQuotes.length,
+      ...(quote.route ? { route: quote.route } : {})
+    });
   } catch (error) {
     if (discountConsumed && quote.discountInfo && parentOrderId) await supabaseAdmin.rpc('release_discount_use', { discount_uuid: quote.discountInfo.discount.id, parent_order_uuid: parentOrderId });
     if (createdOrderIds.length) await supabaseAdmin.from('orders').delete().in('id', createdOrderIds);
@@ -314,12 +419,18 @@ router.get('/manager/drivers', verifyToken, requireRole(['manager', 'admin']), a
 }));
 
 router.get('/driver/assignments', verifyToken, requireAnyPermission(['orders.view', 'orders.confirm_delivery']), asyncHandler(async (req, res) => {
-  const { data: driver, error: driverError } = await supabaseAdmin.from('driver_profiles').select('id').eq('user_id', req.user.id).maybeSingle();
+  const { data: driver, error: driverError } = await supabaseAdmin.from('driver_profiles').select('id, vehicle_info').eq('user_id', req.user.id).maybeSingle();
   if (driverError) throw driverError;
   if (!driver) throw new AppError(404, 'ملف السائق غير موجود', 'DRIVER_NOT_FOUND');
-  const { data, error } = await supabaseAdmin.from('orders').select('*, customer:users(full_name, phone, whatsapp, province, address), merchant:merchants(company_name, phone), items:order_items(*)').eq('assigned_driver_id', driver.id).in('status', ['assigned_to_driver', 'in_delivery', 'arrived']).order('created_at', { ascending: false });
+  const { data, error } = await supabaseAdmin.from('orders').select('*, customer:users(full_name, phone, whatsapp, province, address), merchant:merchants(id, user_id, company_name, phone), items:order_items(*)').eq('assigned_driver_id', driver.id).in('status', ['assigned_to_driver', 'in_delivery', 'arrived']).order('created_at', { ascending: false });
   if (error) throw error;
-  res.json({ orders: data || [] });
+  const driverLocation = driver.vehicle_info?.current_location || null;
+  const enriched = (data || []).map((order) => ({
+    ...order,
+    route: order.price_snapshot?.route || order.delivery_rate_snapshot?.route || null,
+    driver_location: driverLocation
+  }));
+  res.json({ orders: enriched, driverLocation });
 }));
 
 router.get('/:id', verifyToken, validate({ params: idParamsSchema }), asyncHandler(async (req, res) => {
@@ -362,6 +473,41 @@ router.post('/:id/assign-driver', verifyToken, requireRole(['manager', 'admin'])
   res.json({ message: 'تم تعيين السائق', order: updated });
 }));
 
+async function notifyMerchantsBeforePickup(order, driverUser) {
+  const driverName = driverUser?.fullName || driverUser?.full_name || 'سائق TopDent';
+  const notifiedUserIds = new Set();
+  if (order.merchant?.user_id) {
+    notifiedUserIds.add(order.merchant.user_id);
+    await notify(
+      order.merchant.user_id,
+      'driver_en_route_pickup',
+      'سائق TopDent في طريقه للاستلام',
+      `سائق التطبيق (${driverName}) في طريقه الآن لاستلام منتجات الطلب رقم ${order.order_number} من موقعكم. يرجى تجهيز المنتجات.`,
+      order.id
+    );
+  }
+  if (order.parent_order_id) {
+    const { data: siblings } = await supabaseAdmin
+      .from('orders')
+      .select('id, order_number, merchant:merchants(user_id)')
+      .eq('parent_order_id', order.parent_order_id)
+      .eq('assigned_driver_id', order.assigned_driver_id);
+    for (const sibling of siblings || []) {
+      if (sibling.merchant?.user_id && !notifiedUserIds.has(sibling.merchant.user_id)) {
+        notifiedUserIds.add(sibling.merchant.user_id);
+        await notify(
+          sibling.merchant.user_id,
+          'driver_en_route_pickup',
+          'سائق TopDent في طريقه للاستلام',
+          `سائق التطبيق (${driverName}) في طريقه الآن لاستلام منتجات الطلب رقم ${sibling.order_number} من موقعكم. يرجى تجهيز المنتجات.`,
+          sibling.id
+        );
+      }
+    }
+  }
+  return notifiedUserIds.size;
+}
+
 async function driverTransition(req, res, status, noteAction) {
   const order = await getOrderWithRelations(req.params.id);
   await assertOrderAccess(order, req.user);
@@ -372,9 +518,23 @@ async function driverTransition(req, res, status, noteAction) {
   const { error } = await supabaseAdmin.from('driver_assignments').update(assignmentUpdate).eq('order_id', order.id).eq('active', true);
   if (error) throw error;
   const updated = await transitionOrder({ order, actor: req.user, toStatus: status, reason: req.body.note });
+  if (status === 'in_delivery') {
+    await notifyMerchantsBeforePickup(order, req.user).catch(() => {});
+  }
   await audit(req.user.id, noteAction, 'order', order.id, { proofUrl: req.body.proofUrl || null });
   res.json({ message: 'تم تحديث مهمة التوصيل', order: updated });
 }
+
+router.post('/:id/driver/notify-pickup', verifyToken, requirePermission('orders.confirm_delivery'), validate({ params: idParamsSchema }), asyncHandler(async (req, res) => {
+  const order = await getOrderWithRelations(req.params.id);
+  await assertOrderAccess(order, req.user);
+  const { data: driver, error: driverError } = await supabaseAdmin.from('driver_profiles').select('id').eq('user_id', req.user.id).maybeSingle();
+  if (driverError) throw driverError;
+  if (!driver || order.assigned_driver_id !== driver.id) throw new AppError(403, 'فقط السائق المعيّن يمكنه إرسال إشعار التوجه', 'DRIVER_ASSIGNMENT_REQUIRED');
+  const recipients = await notifyMerchantsBeforePickup(order, req.user);
+  await audit(req.user.id, 'driver_pickup_notified', 'order', order.id, { recipients });
+  res.json({ message: 'تم إرسال إشعار للشركة بتوجه السائق للاستلام', recipients });
+}));
 
 router.post('/:id/driver/accept', verifyToken, requirePermission('orders.confirm_delivery'), validate({ params: idParamsSchema, body: driverProofSchema }), asyncHandler((req, res) => driverTransition(req, res, 'in_delivery', 'driver_assignment_accepted')));
 router.post('/:id/driver/arrive', verifyToken, requirePermission('orders.confirm_delivery'), validate({ params: idParamsSchema, body: driverProofSchema }), asyncHandler((req, res) => driverTransition(req, res, 'arrived', 'driver_arrived')));

@@ -13,6 +13,9 @@ function numberInput(value) {
   return Number(String(value ?? '').trim().replace(/[٠-٩]/g, (d) => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/[۰-۹]/g, (d) => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d)).replace(/٫/g, '.').replace(/[٬,]/g, ''));
 }
 function listingPayload(form, images) {
+  const pickupLocation = form.pickupLocation && Number.isFinite(Number(form.pickupLocation.lat)) && Number.isFinite(Number(form.pickupLocation.lng))
+    ? { lat: Number(form.pickupLocation.lat), lng: Number(form.pickupLocation.lng), address: form.pickupLocation.address || null }
+    : undefined;
   return {
     name: form.name.trim(), nameEn: form.nameEn.trim() || null,
     category: form.category, description: form.description.trim(),
@@ -26,10 +29,15 @@ function listingPayload(form, images) {
     usageDurationMonths: form.condition === 'used' ? numberInput(form.usageDurationMonths) : null,
     defects: form.defects.trim() || null, sellerDeclaration: form.sellerDeclaration,
     platformFeeAccepted: form.platformFeeAccepted, images,
+    ...(pickupLocation ? { pickupLocation } : {}),
     // Contact data is private operational metadata, never rendered in buyer screens.
-    metadata: { ...(form.metadata || {}), seller_contact: {
-      name: form.sellerName.trim(), phone: form.sellerPhone.trim(), whatsapp: form.sellerWhatsapp.trim()
-    } }
+    metadata: {
+      ...(form.metadata || {}),
+      ...(pickupLocation ? { pickup_location: pickupLocation } : {}),
+      seller_contact: {
+        name: form.sellerName.trim(), phone: form.sellerPhone.trim(), whatsapp: form.sellerWhatsapp.trim()
+      }
+    }
   };
 }
 function validateListing(form, imageCount) {

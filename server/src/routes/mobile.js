@@ -5,12 +5,27 @@ import { validate } from '../middleware/validate.js';
 import { AppError, asyncHandler, audit, pageRange } from '../lib/http.js';
 import { publicMobileProduct } from '../lib/mobileCommerce.js';
 import { canAccessCompany } from '../services/permissionService.js';
-import { createProductSchema, createOrderSchema, idParamsSchema, orderQuoteSchema, productQuerySchema } from '../validation/schemas.js';
+import { createProductSchema, createOrderSchema, driverLocationSchema, idParamsSchema, orderQuoteSchema, productQuerySchema } from '../validation/schemas.js';
 import { buildQuote, createOrderHandler } from './orders.js';
+import { getMapboxAccessToken, getShippingSettings } from '../lib/mapboxRouting.js';
+import { assertOrderAccess, getOrderWithRelations } from '../lib/orderWorkflow.js';
 
 const router = express.Router();
 router.use((req, res, next) => { res.set('Cache-Control', 'no-store'); next(); });
 const PRODUCT_SELECT = '*, merchant:merchants!inner(id, user_id, company_name, is_personal_seller, is_active, is_approved), images:product_images(image_url, is_primary)';
+
+router.get('/map-config', asyncHandler(async (req, res) => {
+  const settings = await getShippingSettings();
+  const accessToken = getMapboxAccessToken();
+  res.json({
+    provider: 'mapbox',
+    configured: Boolean(accessToken),
+    accessToken,
+    defaultCenter: settings.defaultDriverLocation,
+    pricePerKm: settings.pricePerKm,
+    minCost: settings.minCost
+  });
+}));
 
 router.get('/products', validate({ query: productQuerySchema }), asyncHandler(async (req, res) => {
   const { page, limit, from, to } = pageRange(req.query.page, req.query.limit);
@@ -89,10 +104,23 @@ router.put('/listings/:id', verifyToken, validate({ params: idParamsSchema, body
     if (error) throw error;
     if (assets.length !== newUrls.length) throw new AppError(400, 'استخدم صوراً مرفوعة من حسابك فقط', 'IMAGE_OWNERSHIP_REQUIRED');
   }
+  const rpcChanges = body.pickupLocation
+    ? {
+        ...body,
+        metadata: {
+          ...(body.metadata || {}),
+          pickup_location: {
+            lat: Number(body.pickupLocation.lat),
+            lng: Number(body.pickupLocation.lng),
+            address: body.pickupLocation.address || null
+          }
+        }
+      }
+    : body;
   // One database transaction prevents half-updated listings on image failures.
   const { data, error } = await supabaseAdmin.rpc('mobile_update_listing', {
     product_uuid: product.id, actor_uuid: req.user.id, expected_updated_at: product.updated_at,
-    changes: body
+    changes: rpcChanges
   });
   if (error?.message?.includes('mobile_update_listing')) throw new AppError(503, 'خدمة تعديل المنتجات تحتاج تحديث الخادم. لم تتغير بيانات المنتج.', 'MOBILE_MIGRATION_REQUIRED');
   if (error) throw error;
@@ -101,11 +129,75 @@ router.put('/listings/:id', verifyToken, validate({ params: idParamsSchema, body
   res.json({ message: 'تم تحديث المنتج وإرساله للمراجعة', status: 'pending' });
 }));
 router.post('/orders/quote', verifyToken, requireRole(['customer']), validate({ body: orderQuoteSchema }), asyncHandler(async (req, res) => {
-  const quote = await buildQuote({ ...req.body, userId: req.user.id, mobileCheckout: true });
-  res.json({ currency: 'SYP', subtotal: quote.subtotal, discountAmount: quote.discountAmount, deliveryCost: quote.deliveryCost, total: quote.total, deliveryGroups: quote.deliveryGroups });
+  const quote = await buildQuote({
+    ...req.body,
+    userId: req.user.id,
+    mobileCheckout: true,
+    customerLocation: req.body.customerLocation || null
+  });
+  res.json({
+    currency: 'SYP',
+    subtotal: quote.subtotal,
+    discountAmount: quote.discountAmount,
+    deliveryCost: quote.deliveryCost,
+    total: quote.total,
+    deliveryGroups: quote.deliveryGroups,
+    ...(quote.route ? { route: quote.route } : {})
+  });
 }));
 router.post('/orders', verifyToken, requireRole(['customer']), validate({ body: createOrderSchema }), (req, res, next) => {
   req.mobileCheckout = true;
   return createOrderHandler(req, res, next);
 });
+router.post('/driver/location', verifyToken, validate({ body: driverLocationSchema }), asyncHandler(async (req, res) => {
+  const { data: driver, error: driverError } = await supabaseAdmin
+    .from('driver_profiles')
+    .select('id, vehicle_info')
+    .eq('user_id', req.user.id)
+    .maybeSingle();
+  if (driverError) throw driverError;
+  if (!driver) throw new AppError(404, 'ملف السائق غير موجود', 'DRIVER_NOT_FOUND');
+  const currentLocation = {
+    lat: Number(req.body.lat),
+    lng: Number(req.body.lng),
+    heading: req.body.heading ?? null,
+    speed: req.body.speed ?? null,
+    updatedAt: new Date().toISOString()
+  };
+  const vehicleInfo = { ...(driver.vehicle_info || {}), current_location: currentLocation };
+  const { error } = await supabaseAdmin
+    .from('driver_profiles')
+    .update({ vehicle_info: vehicleInfo, updated_at: new Date().toISOString() })
+    .eq('id', driver.id);
+  if (error) throw error;
+  res.json({ message: 'تم تحديث موقع السائق بنجاح', location: currentLocation });
+}));
+router.get('/orders/:id/tracking', verifyToken, validate({ params: idParamsSchema }), asyncHandler(async (req, res) => {
+  const order = await getOrderWithRelations(req.params.id);
+  await assertOrderAccess(order, req.user);
+  let driverLocation = null;
+  if (order.assigned_driver_id) {
+    const { data: driver } = await supabaseAdmin
+      .from('driver_profiles')
+      .select('id, vehicle_info, user:users(full_name, phone)')
+      .eq('id', order.assigned_driver_id)
+      .maybeSingle();
+    if (driver?.vehicle_info?.current_location) {
+      driverLocation = {
+        ...driver.vehicle_info.current_location,
+        driverId: driver.id,
+        driverName: driver.user?.full_name || 'سائق TopDent',
+        driverPhone: driver.user?.phone || null
+      };
+    }
+  }
+  const route = order.price_snapshot?.route || order.delivery_rate_snapshot?.route || null;
+  res.json({
+    orderId: order.id,
+    orderNumber: order.order_number,
+    status: order.status,
+    route,
+    driverLocation
+  });
+}));
 export default router;

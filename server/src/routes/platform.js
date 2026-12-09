@@ -11,9 +11,10 @@ import {
   assignDriverSchema, companyCreateSchema, companyStatusSchema, companyUpdateSchema, deliveryIssueSchema,
   driverCreateSchema, driverStatusSchema, idParamsSchema, notificationBroadcastSchema, orderStatusSchema,
   platformProductUpdateSchema, platformUserCreateSchema, productStatusSchema, roleAssignmentSchema, roleCreateSchema, rolePermissionsSchema, roleUpdateSchema, userStatusSchema, createCategorySchema, createSubCategorySchema, universitySchema, deliveryRateSchema, deliverySpeedParamsSchema
-  , bannerSchema, updateBannerSchema, createOfferSchema, updateOfferSchema, approvalSchema
+  , bannerSchema, updateBannerSchema, createOfferSchema, updateOfferSchema, approvalSchema, shippingSettingsSchema
 } from '../validation/schemas.js';
 import { validate } from '../middleware/validate.js';
+import { getShippingSettings } from '../lib/mapboxRouting.js';
 
 const router = express.Router();
 router.use(verifyToken);
@@ -439,7 +440,27 @@ router.get('/orders/:id', requirePermission('orders.view'), validate({ params: i
   await assertOrderAccess(order, req.user);
   const { data: history, error } = await supabaseAdmin.from('order_status_history').select('*, actor:users(full_name)').eq('order_id', order.id).order('created_at');
   if (error) throw error;
-  res.json({ order, history: history || [] });
+  let driverLocation = null;
+  if (order.assigned_driver_id) {
+    const { data: driverRow } = await supabaseAdmin.from('driver_profiles').select('id, vehicle_info, user:users(full_name, phone)').eq('id', order.assigned_driver_id).maybeSingle();
+    if (driverRow?.vehicle_info?.current_location) {
+      driverLocation = { ...driverRow.vehicle_info.current_location, driverId: driverRow.id, driverName: driverRow.user?.full_name || 'سائق TopDent' };
+    }
+  }
+  let relatedOrders = [];
+  if (req.user.hasGlobalScope || req.user.isPlatformOwner) {
+    const parentId = order.order_type === 'parent' ? order.id : order.parent_order_id;
+    if (parentId) {
+      const { data: children } = await supabaseAdmin
+        .from('orders')
+        .select('id, order_number, status, subtotal, delivery_cost, total, merchant:merchants(id, company_name), items:order_items(*)')
+        .eq('parent_order_id', parentId)
+        .eq('order_type', 'merchant');
+      relatedOrders = children || [];
+    }
+  }
+  const route = order.price_snapshot?.route || order.delivery_rate_snapshot?.route || null;
+  res.json({ order: { ...order, route, driver_location: driverLocation, related_orders: relatedOrders }, history: history || [] });
 }));
 
 router.patch('/orders/:id/status', requireAnyPermission(['orders.review', 'orders.approve', 'orders.reject', 'orders.cancel', 'orders.change_status', 'orders.final_review', 'orders.archive']), validate({ params: idParamsSchema, body: orderStatusSchema }), asyncHandler(async (req, res) => {
@@ -465,7 +486,12 @@ router.post('/orders/:id/assign-driver', requirePermission('orders.assign_driver
   const updated = await transitionOrder({ order, actor: req.user, toStatus: 'assigned_to_driver', reason: req.body.note || 'تعيين سائق', extra: { assigned_driver_id: driver.id } });
   const { error: assignmentError } = await supabaseAdmin.from('driver_assignments').upsert({ order_id: order.id, driver_id: driver.id, assigned_by: req.user.id, notes: req.body.note || null, active: true }, { onConflict: 'order_id' });
   if (assignmentError) throw assignmentError;
-  await notify(driver.user_id, 'driver_assignment', 'مهمة توصيل جديدة', `تم تعيين الطلب ${order.order_number} لك`, order.id);
+  const route = order.price_snapshot?.route || order.delivery_rate_snapshot?.route || null;
+  const routeHint = route ? ` (المسافة: ${route.totalDistanceKm} كم · ${route.pickupStops?.length || 1} نقطة استلام)` : '';
+  await notify(driver.user_id, 'driver_assignment', 'مهمة توصيل جديدة مع المسار', `تم تعيين الطلب ${order.order_number} لك${routeHint}. افتح الخريطة لمتابعة المسار.`, order.id);
+  if (order.merchant?.user_id) {
+    await notify(order.merchant.user_id, 'driver_assigned', 'تم تعيين سائق للاستلام', `تم تعيين السائق ${driver.user?.full_name || 'TopDent'} لاستلام الطلب ${order.order_number}. سيصلكم إشعار قبل انطلاق السائق.`, order.id);
+  }
   res.json({ message: 'تم تعيين السائق', order: updated });
 }));
 
@@ -634,6 +660,28 @@ router.put('/delivery/platform-rates/:speed', requirePermission('delivery.platfo
   const { data, error } = await supabaseAdmin.from('platform_delivery_rates').upsert({ speed, same_province: req.body.sameProvince, other_province: req.body.otherProvince, updated_at: new Date().toISOString() }, { onConflict: 'speed' }).select().single();
   if (error) throw error;
   res.json({ rate: data });
+}));
+router.get('/shipping-settings', requireGlobalScope, requireAnyPermission(['delivery.platform.manage', 'settings.view', 'catalog.view']), asyncHandler(async (req, res) => {
+  const settings = await getShippingSettings();
+  res.json({ settings });
+}));
+router.put('/shipping-settings', requireGlobalScope, requireAnyPermission(['delivery.platform.manage', 'settings.manage']), validate({ body: shippingSettingsSchema }), asyncHandler(async (req, res) => {
+  const now = new Date().toISOString();
+  const rows = [
+    { key: 'shipping_price_per_km', value: String(req.body.pricePerKm), updated_at: now },
+    { key: 'shipping_min_cost', value: String(req.body.minCost ?? 0), updated_at: now }
+  ];
+  if (req.body.defaultDriverLat !== undefined && req.body.defaultDriverLng !== undefined) {
+    rows.push(
+      { key: 'default_driver_lat', value: String(req.body.defaultDriverLat), updated_at: now },
+      { key: 'default_driver_lng', value: String(req.body.defaultDriverLng), updated_at: now }
+    );
+  }
+  const { error } = await supabaseAdmin.from('settings').upsert(rows, { onConflict: 'key' });
+  if (error) throw error;
+  await audit(req.user.id, 'shipping_settings_updated', 'setting', null, req.body, null, null, req.body, req.user.roles?.[0]);
+  const settings = await getShippingSettings();
+  res.json({ message: 'تم حفظ إعدادات تسعير الشحن حسب المسافة', settings });
 }));
 router.get('/audit-log', requirePermission('audit.view'), asyncHandler(async (req, res) => {
   let query = supabaseAdmin.from('activity_log').select('*, user:users(full_name, email), company:merchants(company_name)');

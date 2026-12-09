@@ -9,6 +9,11 @@ const money = z.coerce.number().finite().nonnegative().max(9999999999999);
 const positiveMoney = money.refine((value) => value > 0, 'يجب أن يكون المبلغ أكبر من صفر');
 const imagePath = z.string().trim().max(500).refine((value) => /^https:\/\//i.test(value), 'يجب أن تكون الصورة محفوظة في التخزين الدائم');
 const date = z.coerce.date();
+export const geoLocationSchema = z.object({
+  lat: z.coerce.number().finite().min(-90).max(90),
+  lng: z.coerce.number().finite().min(-180).max(180),
+  address: optionalText(500)
+}).strict();
 
 export const idParamsSchema = z.object({ id: uuid }).strict();
 export const itemIdParamsSchema = z.object({ itemId: uuid }).strict();
@@ -95,6 +100,7 @@ const productFields = {
   stockByProvince: z.record(z.coerce.number().int().min(0)).optional().default({}),
   deliveryCostByProvince: z.record(money).optional().default({}),
   sellerProvinces: z.array(z.string().trim().min(2).max(100)).max(30).optional().default([]),
+  pickupLocation: geoLocationSchema.optional().nullable(),
   metadata: z.record(z.unknown()).optional().default({})
 };
 
@@ -152,6 +158,7 @@ export const createOrderSchema = z.object({
   paymentReceiptUrl: imagePath.optional().nullable(),
   discountCode: z.string().trim().min(1).max(50).optional().transform((value) => value?.toUpperCase()),
   notes: optionalText(2000),
+  customerLocation: geoLocationSchema.optional().nullable(),
   acceptsReturnPolicy: z.literal(true)
 }).strict().superRefine((value, ctx) => {
   const seen = new Set();
@@ -165,8 +172,9 @@ export const createOrderSchema = z.object({
 
 export const orderQuoteSchema = z.object({
   items: z.array(z.object({ productId: uuid, quantity: z.coerce.number().int().min(1).max(999) }).strict()).min(1).max(100),
-  deliverySpeed: z.enum(['normal', 'urgent', 'very_urgent']),
-  province: trimmedString(2, 100),
+  deliverySpeed: z.enum(['normal', 'urgent', 'very_urgent']).default('normal'),
+  province: trimmedString(2, 100).optional().default('دمشق'),
+  customerLocation: geoLocationSchema.optional().nullable(),
   discountCode: z.string().trim().min(1).max(50).optional().transform((value) => value?.toUpperCase())
 }).strict().superRefine((value, ctx) => {
   const seen = new Set();
@@ -175,6 +183,20 @@ export const orderQuoteSchema = z.object({
     seen.add(item.productId);
   });
 });
+
+export const driverLocationSchema = z.object({
+  lat: z.coerce.number().finite().min(-90).max(90),
+  lng: z.coerce.number().finite().min(-180).max(180),
+  heading: z.coerce.number().finite().min(0).max(360).optional().nullable(),
+  speed: z.coerce.number().finite().min(0).max(300).optional().nullable()
+}).strict();
+
+export const shippingSettingsSchema = z.object({
+  pricePerKm: money,
+  minCost: money.optional().default(0),
+  defaultDriverLat: z.coerce.number().finite().min(-90).max(90).optional(),
+  defaultDriverLng: z.coerce.number().finite().min(-180).max(180).optional()
+}).strict();
 
 export const orderStatusSchema = z.object({
   status: z.enum(['new', 'pending_review', 'approved', 'preparing', 'ready_for_delivery', 'assigned_to_driver', 'in_delivery', 'arrived', 'delivered', 'final_review', 'failed_delivery', 'needs_follow_up', 'awaiting_payment', 'payment_received', 'rejected', 'cancelled', 'completed', 'archive']),

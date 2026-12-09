@@ -19,11 +19,19 @@
       },
       "permissions": [
         "CAMERA",
-        "READ_MEDIA_IMAGES"
+        "READ_MEDIA_IMAGES",
+        "ACCESS_COARSE_LOCATION",
+        "ACCESS_FINE_LOCATION"
       ]
     },
     "plugins": [
       "expo-image-picker",
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "يحتاج تطبيق TopDent إلى الوصول إلى موقعك لتحديد موقع المنتج وحساب تكلفة الشحن وتتبع التوصيل بدقة."
+        }
+      ],
       "expo-asset",
       "expo-font"
     ],

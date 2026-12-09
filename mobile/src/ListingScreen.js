@@ -5,12 +5,14 @@ import { Ionicons } from '@expo/vector-icons';
 import api, { errorText } from './api';
 import { colors } from './theme';
 import { ProvinceSelect } from './ui';
+import { LocationPickerCard } from './MapboxView';
 import { accessFor, imageUrls, listingPayload, validateListing } from './domain.cjs';
 
 const initial = {
   name: '', nameEn: '', description: '', category: '', condition: 'new', price: '', currency: 'SYP',
   stockQuantity: '1', manufacturer: '', countryOfOrigin: '', defects: '', usageDurationMonths: '',
   sellerUniversity: '', sellerName: '', sellerPhone: '', sellerWhatsapp: '', sellerProvince: '',
+  pickupLocation: null,
   deliveryInsideProvince: true, deliveryOutsideProvince: true, sellerDeclaration: false, platformFeeAccepted: false, metadata: {}
 };
 function Field({ label, value, onChange, numeric = false, multiline = false }) {
@@ -48,6 +50,7 @@ export default function ListingScreen({ route, navigation, user }) {
             manufacturer: p.manufacturer || '', countryOfOrigin: p.country_of_origin || '', defects: p.defects || '',
             usageDurationMonths: String(p.usage_duration_months ?? ''), sellerUniversity: p.seller_university || '',
             deliveryInsideProvince: p.delivery_inside_province !== false, deliveryOutsideProvince: p.delivery_outside_province !== false,
+            pickupLocation: p.metadata?.pickup_location || null,
             sellerDeclaration: Boolean(p.seller_declaration), platformFeeAccepted: Boolean(p.platform_fee_accepted), metadata: p.metadata || {}
           } : {})
         });
@@ -79,6 +82,9 @@ export default function ListingScreen({ route, navigation, user }) {
     if (sending.current) return;
     const validation = validateListing(form, images.length);
     if (validation) return Alert.alert('راجع البيانات', validation);
+    if (!form.pickupLocation || !Number.isFinite(Number(form.pickupLocation.lat)) || !Number.isFinite(Number(form.pickupLocation.lng))) {
+      return Alert.alert('موقع المنتج مطلوب', 'يرجى تحديد موقع المنتج عبر مشاركة الموقع الحالي أو تحديده على الخريطة.');
+    }
     sending.current = true; setBusy(true);
     try {
       const urls = [];
@@ -117,6 +123,12 @@ export default function ListingScreen({ route, navigation, user }) {
     <Text style={s.label}>التصنيف</Text>
     <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.row}>{categories.map((c) => <Choice key={c.id} label={c.name} active={form.category === c.name} onPress={() => set('category', c.name)} />)}</ScrollView>
     <ProvinceSelect value={form.sellerProvince} onChange={(v) => set('sellerProvince', v)} />
+    <LocationPickerCard
+      title="موقع المنتج (مطلوب لاستلام السائق)"
+      subtitle="شارك موقعك الحالي بدقة أو حدد موقع المنتج على خريطة Mapbox ليتمكن سائق TopDent من استلامه وحساب تكلفة الشحن بدقة."
+      value={form.pickupLocation}
+      onChange={(loc) => set('pickupLocation', loc)}
+    />
     {[['sellerName', 'اسم المستخدم'], ['sellerPhone', 'رقم الموبايل'], ['sellerWhatsapp', 'رقم الواتساب']].map(([key, label]) => <Field key={key} label={label} value={form[key]} onChange={(v) => set(key, v)} />)}
     <Text style={s.label}>إمكانية توفير التوصيل لفريق TopDent</Text>
     {[['deliveryInsideProvince', 'داخل المحافظة'], ['deliveryOutsideProvince', 'خارج المحافظة']].map(([key, label]) => <Choice key={key} label={`${form[key] ? '✓' : '—'} ${label}`} active={form[key]} onPress={() => set(key, !form[key])} />)}

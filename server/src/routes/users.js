@@ -121,7 +121,10 @@ router.post('/listings', requireRole(['customer']), validate({ body: createProdu
     is_active: true,
     is_approved: false,
     status: 'pending',
-    metadata: req.body.metadata || {}
+    metadata: {
+      ...(req.body.metadata || {}),
+      ...(req.body.pickupLocation ? { pickup_location: { lat: Number(req.body.pickupLocation.lat), lng: Number(req.body.pickupLocation.lng), address: req.body.pickupLocation.address || null } } : {})
+    }
   }).select().single();
   if (error) throw error;
   const { error: imageError } = await supabaseAdmin.from('product_images').insert(req.body.images.map((imageUrl, index) => ({ product_id: product.id, image_url: imageUrl, is_primary: index === 0, created_by: req.user.id })));

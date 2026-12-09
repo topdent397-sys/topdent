@@ -59,7 +59,10 @@ function productPayload(body, merchant) {
     stock_by_province: body.stockByProvince ?? body.stock_by_province ?? {},
     delivery_cost_by_province: body.deliveryCostByProvince ?? body.delivery_cost_by_province ?? {},
     seller_provinces: body.sellerProvinces ?? body.seller_provinces ?? [],
-    metadata: body.metadata || {}
+    metadata: {
+      ...(body.metadata || {}),
+      ...(body.pickupLocation ? { pickup_location: { lat: Number(body.pickupLocation.lat), lng: Number(body.pickupLocation.lng), address: body.pickupLocation.address || null } } : {})
+    }
   };
 }
 
