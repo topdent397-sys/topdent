@@ -65,7 +65,7 @@ export default function OperationalDashboard({ title, eyebrow }) {
   const load = useCallback(async () => {
     setLoading(true);
     const sources = [['dashboard', 'dashboard.view', '/platform/dashboard'], ['orders', 'orders.view', `/platform/orders${query(filters.orders)}`], ['companies', 'companies.view', '/platform/companies'], ['products', 'products.view', `/platform/products${query(filters.products)}`], ['catalog', 'catalog.view', '/platform/catalog/categories'], ['roles', 'roles.view', '/platform/roles'], ['drivers', 'drivers.view', `/platform/drivers${query(filters.drivers)}`], ['invoices', 'invoices.view', `/platform/invoices${query(filters.invoices)}`], ['audit', 'audit.view', '/platform/audit-log']].filter(([, permission, url]) => can(permission) && (hasGlobalScope || (!url.startsWith('/platform/catalog/') && permission !== 'roles.view')));
-    const values = await Promise.all(sources.map(async ([key, , url]) => [key, await request(() => api.get(url), { notify: false })]));
+    const values = await Promise.all(sources.map(async ([key, , url]) => [key, await request(() => api.get(url), { notify: key === 'drivers' })]));
     const next = Object.fromEntries(values); setData(next); setCompanies(next.companies?.companies || []); setLoading(false);
   }, [can, filters, hasGlobalScope]);
   useEffect(() => { load(); }, [load]);

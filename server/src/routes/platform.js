@@ -505,7 +505,7 @@ router.post('/orders/:id/assign-driver', requirePermission('orders.assign_driver
 }));
 
 router.get('/drivers', requirePermission('drivers.view'), asyncHandler(async (req, res) => {
-  let query = supabaseAdmin.from('driver_profiles').select('*, user:users(id, full_name, email, phone, account_status, is_active), provinces:driver_provinces(province_id, province:provinces(id, name, name_ar))');
+  let query = supabaseAdmin.from('driver_profiles').select('*, user:users(id, full_name, email, phone, account_status, is_active), provinces:driver_provinces(province_id, province:provinces(id, name))');
   query = applyCompanyScope(query, req.user, 'company_id');
   const { data, error } = await query.order('created_at', { ascending: false });
   if (error) throw error;
