@@ -22,11 +22,10 @@ export function MoreMenu({ navigation, user }) {
     ['Favorites', 'المفضلة', 'المنتجات المحفوظة'], ['Offers', 'العروض والخصومات', 'عروض الشركات النشطة'],
     ['Rentals', 'استئجار الأدوات', 'معدات وطلبات الإيجار'], ['Notifications', 'الإشعارات', 'تابع تنبيهات الحساب'],
     ...(user ? [['Profile', 'الملف الشخصي', 'البيانات والأمان'], ['Dashboard', access.driver ? 'مهام التوصيل' : 'طلباتي ومنتجاتي', access.driver ? 'قسم التوصيل الخاص بك' : 'الطلبات والخدمات والحساب']] : []),
-    ...(access.admin || access.company ? [['Operations', 'مساحة التشغيل', 'الطلبات والمنتجات والتقارير']] : []),
-    ...(access.admin ? [['AdminForms', 'إدارة النظام', 'الشركات والمستخدمون والإعدادات'], ['AdvancedAdmin', 'الإدارة المتقدمة', 'التحصيلات والتوصيل والإيجارات'], ['RoleAssignment', 'تعيين الأدوار', 'إدارة أدوار المستخدمين']] : []),
+    ...(access.company ? [['Operations', 'مساحة التشغيل', 'المنتجات والطلبات وبيانات الشركة']] : []),
     ['MerchantRegister', 'تسجيل شركة', 'قدّم طلب انضمام شركتك']
   ];
-  const routeIcons = { Favorites: 'heart-outline', Offers: 'pricetag-outline', Rentals: 'repeat-outline', Notifications: 'notifications-outline', Profile: 'person-outline', Dashboard: 'speedometer-outline', Operations: 'briefcase-outline', AdminForms: 'settings-outline', AdvancedAdmin: 'construct-outline', RoleAssignment: 'people-outline', MerchantRegister: 'business-outline', ForgotPassword: 'key-outline' };
+  const routeIcons = { Favorites: 'heart-outline', Offers: 'pricetag-outline', Rentals: 'repeat-outline', Notifications: 'notifications-outline', Profile: 'person-outline', Dashboard: 'speedometer-outline', Operations: 'briefcase-outline', MerchantRegister: 'business-outline', ForgotPassword: 'key-outline' };
   return <Screen title="المزيد" subtitle={user ? `مرحباً ${user.fullName || user.email}` : 'كل خدمات TopDent في مكان واحد'}>{links.map(([route, label, desc]) => <ItemCard key={route} onPress={() => navigation.navigate(route)}><View style={s.menuRow}><View style={s.menuIcon}><Ionicons name={routeIcons[route] || 'ellipse-outline'} size={20} color={colors.primary} /></View><View style={s.menuText}><Text style={s.cardTitle}>{label}</Text><Text style={s.muted}>{desc}</Text></View><Text style={s.chevron}>‹</Text></View></ItemCard>)}{!user && <Button title="تسجيل الدخول" onPress={() => navigation.navigate('Auth')} />}</Screen>;
 }
 

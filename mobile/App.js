@@ -10,11 +10,9 @@ import { StatusBar } from 'expo-status-bar';
 import api, { errorText, onSessionExpired } from './src/api';
 import { colors } from './src/theme';
 import { Favorites, ForgotPassword, MoreMenu, NotificationsScreen, OfferDetail, Offers, ProfileScreen, RentalsScreen } from './src/expandedScreens';
-import { InvoiceDetail, OperationsScreen } from './src/operationsScreens';
+import { CompanyProfileScreen, OperationsScreen } from './src/operationsScreens';
 import { CommerceCart, CommerceCheckout, CommerceProduct, CommerceProducts, CompanyStrip, ProductCard } from './src/commerceScreens';
-import { AdminFormsScreen } from './src/adminScreens';
-import { AdvancedAdminScreen } from './src/advancedAdminScreens';
-import { AssignDriverScreen, OrderDetailScreen, ProductEditScreen, RecordDetailScreen, RoleAssignmentScreen } from './src/coreAdminScreens';
+import { OrderDetailScreen } from './src/coreAdminScreens';
 import { AuthScreen, MerchantRegisterScreen } from './src/authScreens';
 import ListingScreen from './src/ListingScreen';
 import CustomerDashboard from './src/CustomerDashboard';
@@ -178,7 +176,7 @@ export default function App() {
   }, []);
   const access = accessFor(user);
   const protectedScreen = (Component, props, extra = {}) => user ? <Component {...props} {...extra} user={user} /> : <AuthScreen navigation={props.navigation} onLogin={setUser} />;
-  const dashboard = access.driver ? DriverScreen : access.operations ? OperationsScreen : CustomerDashboard;
+  const dashboard = access.driver ? DriverScreen : access.company ? OperationsScreen : CustomerDashboard;
   return <SafeAreaProvider><ErrorBoundary><SafeAreaView style={s.root} edges={['top', 'left', 'right', 'bottom']}>
     <StatusBar style="dark" />
     {!ready ? <View style={s.center}><Text style={s.title}>TopDent</Text><Text style={s.subtitle}>جارٍ التحضير…</Text></View> : <NavigationContainer>
@@ -197,18 +195,10 @@ export default function App() {
         <Stack.Screen name="OfferDetail" component={OfferDetail} options={{ title: 'تفاصيل العرض' }} />
         <Stack.Screen name="ForgotPassword" component={ForgotPassword} options={{ title: 'استعادة الحساب' }} />
         <Stack.Screen name="MerchantRegister" component={MerchantRegisterScreen} options={{ title: 'تسجيل شركة' }} />
-        {(access.admin || access.company) && <>
+        {access.company && <>
           <Stack.Screen name="Operations" options={{ title: 'مساحة التشغيل' }}>{(props) => <OperationsScreen {...props} user={user} />}</Stack.Screen>
           <Stack.Screen name="OrderDetail" component={OrderDetailScreen} options={{ title: 'تفاصيل الطلب' }} />
-          <Stack.Screen name="ProductEdit" component={ProductEditScreen} options={{ title: 'تعديل المنتج' }} />
-          <Stack.Screen name="RecordDetail" component={RecordDetailScreen} options={{ title: 'التفاصيل' }} />
-          <Stack.Screen name="InvoiceDetail" component={InvoiceDetail} options={{ title: 'الفاتورة' }} />
-          <Stack.Screen name="AssignDriver" component={AssignDriverScreen} options={{ title: 'تعيين سائق' }} />
-        </>}
-        {access.admin && <>
-          <Stack.Screen name="AdminForms" component={AdminFormsScreen} options={{ title: 'إدارة النظام' }} />
-          <Stack.Screen name="AdvancedAdmin" component={AdvancedAdminScreen} options={{ title: 'الإدارة المتقدمة' }} />
-          <Stack.Screen name="RoleAssignment" component={RoleAssignmentScreen} options={{ title: 'إدارة الأدوار' }} />
+          <Stack.Screen name="CompanyProfile" component={CompanyProfileScreen} options={{ title: 'بيانات الشركة' }} />
         </>}
       </Stack.Navigator>
     </NavigationContainer>}

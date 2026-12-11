@@ -9,7 +9,7 @@ import { assertCanGrantRole, assertAssignableScope, getRoleWithPermissions } fro
 import { assertOrderAccess, getOrderWithRelations, transitionOrder } from '../lib/orderWorkflow.js';
 import {
   assignDriverSchema, companyCreateSchema, companyStatusSchema, companyUpdateSchema, deliveryIssueSchema,
-  driverCreateSchema, driverStatusSchema, idParamsSchema, notificationBroadcastSchema, orderStatusSchema,
+  driverCreateSchema, driverAccountCreateSchema, driverProvincesSchema, driverStatusSchema, idParamsSchema, notificationBroadcastSchema, orderStatusSchema,
   platformProductUpdateSchema, platformUserCreateSchema, productStatusSchema, roleAssignmentSchema, roleCreateSchema, rolePermissionsSchema, roleUpdateSchema, userStatusSchema, createCategorySchema, createSubCategorySchema, universitySchema, deliveryRateSchema, deliverySpeedParamsSchema
   , bannerSchema, updateBannerSchema, createOfferSchema, updateOfferSchema, approvalSchema, shippingSettingsSchema
 } from '../validation/schemas.js';
@@ -62,6 +62,15 @@ async function saveRoleAssignment(values) {
   const { data, error } = await request.select().single();
   if (error) throw error;
   return data;
+}
+
+async function saveDriverProvinces(driverId, provinceIds) {
+  const { error: deleteError } = await supabaseAdmin.from('driver_provinces').delete().eq('driver_id', driverId);
+  if (deleteError) throw deleteError;
+  if (!provinceIds?.length) return [];
+  const { data, error } = await supabaseAdmin.from('driver_provinces').insert([...new Set(provinceIds)].map((province_id) => ({ driver_id: driverId, province_id }))).select('province_id');
+  if (error) throw error;
+  return data || [];
 }
 
 async function findCompany(id, actor, requiredPermission = 'companies.view') {
@@ -496,7 +505,7 @@ router.post('/orders/:id/assign-driver', requirePermission('orders.assign_driver
 }));
 
 router.get('/drivers', requirePermission('drivers.view'), asyncHandler(async (req, res) => {
-  let query = supabaseAdmin.from('driver_profiles').select('*, user:users(id, full_name, phone, account_status)');
+  let query = supabaseAdmin.from('driver_profiles').select('*, user:users(id, full_name, email, phone, account_status, is_active), provinces:driver_provinces(province_id, province:provinces(id, name, name_ar))');
   query = applyCompanyScope(query, req.user, 'company_id');
   const { data, error } = await query.order('created_at', { ascending: false });
   if (error) throw error;
@@ -522,6 +531,48 @@ router.post('/drivers', requirePermission('drivers.create'), validate({ body: dr
   await saveRoleAssignment({ user_id: req.body.userId, role_id: role.id, company_id: req.body.companyId || null, scope_type: req.body.driverType === 'company' ? 'company' : 'global', assigned_by: req.user.id, is_active: true });
   await audit(req.user.id, 'driver_created', 'driver', data.id, { driverType: data.driver_type }, data.company_id, null, data, req.user.roles?.[0]);
   res.status(201).json({ driver: data });
+}));
+
+router.post('/drivers/with-account', requireGlobalScope, requirePermission('drivers.create'), validate({ body: driverAccountCreateSchema }), asyncHandler(async (req, res) => {
+  if (req.body.driverType === 'company') assertCompanyScope(req.user, req.body.companyId);
+  const passwordHash = await bcrypt.hash(req.body.password, 12);
+  const { data: user, error: userError } = await supabaseAdmin.from('users').insert({ email: req.body.email, password: passwordHash, full_name: req.body.fullName, phone: req.body.phone || null, role: 'driver', account_status: 'active', is_active: true, terms_accepted_at: new Date().toISOString(), privacy_accepted_at: new Date().toISOString(), password_changed_at: new Date().toISOString() }).select('id, email, full_name, phone, account_status, is_active').single();
+  if (userError?.code === '23505') throw new AppError(409, 'البريد الإلكتروني أو الهاتف مستخدم بالفعل', 'USER_EXISTS');
+  if (userError) throw userError;
+  const { data: driver, error: driverError } = await supabaseAdmin.from('driver_profiles').insert({ user_id: user.id, driver_type: req.body.driverType, company_id: req.body.companyId || null, vehicle_info: {}, plate_number: req.body.plateNumber || null, is_available: req.body.isAvailable, is_active: true }).select().single();
+  if (driverError) throw driverError;
+  const { data: role, error: roleError } = await supabaseAdmin.from('roles').select('id').eq('key', req.body.driverType === 'company' ? 'company_driver' : 'platform_driver').single();
+  if (roleError) throw roleError;
+  await saveRoleAssignment({ user_id: user.id, role_id: role.id, company_id: req.body.companyId || null, scope_type: req.body.driverType === 'company' ? 'company' : 'global', assigned_by: req.user.id, is_active: true });
+  await saveDriverProvinces(driver.id, req.body.provinceIds);
+  await audit(req.user.id, 'driver_account_created', 'driver', driver.id, { driverType: driver.driver_type, provinceIds: req.body.provinceIds }, driver.company_id, null, driver, req.user.roles?.[0]);
+  res.status(201).json({ message: 'تم إنشاء حساب السائق وربطه بالمحافظات', driver: { ...driver, user, provinceIds: req.body.provinceIds } });
+}));
+
+router.put('/drivers/:id/provinces', requireGlobalScope, requirePermission('drivers.update'), validate({ params: idParamsSchema, body: driverProvincesSchema }), asyncHandler(async (req, res) => {
+  const { data: driver, error } = await supabaseAdmin.from('driver_profiles').select('id, company_id').eq('id', req.params.id).maybeSingle();
+  if (error) throw error;
+  if (!driver) throw new AppError(404, 'السائق غير موجود', 'DRIVER_NOT_FOUND');
+  if (driver.company_id) assertCompanyScope(req.user, driver.company_id);
+  const provinces = await saveDriverProvinces(driver.id, req.body.provinceIds);
+  res.json({ message: 'تم تحديث محافظات السائق', provinces });
+}));
+
+router.delete('/drivers/:id', requireGlobalScope, requirePermission('drivers.disable'), validate({ params: idParamsSchema }), asyncHandler(async (req, res) => {
+  const { data: driver, error } = await supabaseAdmin.from('driver_profiles').select('*').eq('id', req.params.id).maybeSingle();
+  if (error) throw error;
+  if (!driver) throw new AppError(404, 'السائق غير موجود', 'DRIVER_NOT_FOUND');
+  const { count, error: activeError } = await supabaseAdmin.from('orders').select('id', { count: 'exact', head: true }).eq('assigned_driver_id', driver.id).in('status', ['assigned_to_driver', 'in_delivery', 'arrived']);
+  if (activeError) throw activeError;
+  if (count) throw new AppError(409, 'لا يمكن حذف سائق لديه طلبات نشطة', 'DRIVER_HAS_ACTIVE_ORDERS');
+  const now = new Date().toISOString();
+  const { error: assignmentError } = await supabaseAdmin.from('user_role_assignments').update({ is_active: false, updated_at: now }).eq('user_id', driver.user_id);
+  if (assignmentError) throw assignmentError;
+  const { error: driverUpdateError } = await supabaseAdmin.from('driver_profiles').update({ is_active: false, is_available: false, updated_at: now }).eq('id', driver.id);
+  if (driverUpdateError) throw driverUpdateError;
+  const { error: userUpdateError } = await supabaseAdmin.from('users').update({ is_active: false, account_status: 'suspended', updated_at: now }).eq('id', driver.user_id);
+  if (userUpdateError) throw userUpdateError;
+  res.json({ message: 'تم حذف السائق وتعطيل حسابه' });
 }));
 
 router.patch('/drivers/:id/status', requirePermission('drivers.disable'), validate({ params: idParamsSchema, body: driverStatusSchema }), asyncHandler(async (req, res) => {
