@@ -22,7 +22,7 @@ export default function DriverLocationMap({ token, value, onChange, compact = fa
       if (cancelled || map.current) return;
       mapboxgl.accessToken = token;
       const initial = valueRef.current?.lng && valueRef.current?.lat ? [Number(valueRef.current.lng), Number(valueRef.current.lat)] : DEFAULT_CENTER;
-      map.current = new mapboxgl.Map({ container: mapNode.current, style: 'mapbox://styles/mapbox/streets-v12', center: initial, zoom: value ? 11 : 8, attributionControl: false });
+      map.current = new mapboxgl.Map({ container: mapNode.current, style: 'mapbox://styles/mapbox/streets-v12', center: initial, zoom: valueRef.current ? 11 : 8, attributionControl: false });
       map.current.addControl(new mapboxgl.NavigationControl({ showCompass: true }), 'top-left');
       map.current.on('load', () => setReady(true));
       map.current.on('click', (event) => onChangeRef.current({ lat: Number(event.lngLat.lat.toFixed(6)), lng: Number(event.lngLat.lng.toFixed(6)) }));
