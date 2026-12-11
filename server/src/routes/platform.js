@@ -9,12 +9,12 @@ import { assertCanGrantRole, assertAssignableScope, getRoleWithPermissions } fro
 import { assertOrderAccess, getOrderWithRelations, transitionOrder } from '../lib/orderWorkflow.js';
 import {
   assignDriverSchema, companyCreateSchema, companyStatusSchema, companyUpdateSchema, deliveryIssueSchema,
-  driverCreateSchema, driverAccountCreateSchema, driverProvincesSchema, driverStatusSchema, idParamsSchema, notificationBroadcastSchema, orderStatusSchema,
+  driverCreateSchema, driverAccountCreateSchema, driverLocationSchema, driverProvincesSchema, driverStatusSchema, idParamsSchema, notificationBroadcastSchema, orderStatusSchema,
   platformProductUpdateSchema, platformUserCreateSchema, productStatusSchema, roleAssignmentSchema, roleCreateSchema, rolePermissionsSchema, roleUpdateSchema, userStatusSchema, createCategorySchema, createSubCategorySchema, universitySchema, deliveryRateSchema, deliverySpeedParamsSchema
   , bannerSchema, updateBannerSchema, createOfferSchema, updateOfferSchema, approvalSchema, shippingSettingsSchema
 } from '../validation/schemas.js';
 import { validate } from '../middleware/validate.js';
-import { getShippingSettings } from '../lib/mapboxRouting.js';
+import { getShippingSettings, getMapboxAccessToken } from '../lib/mapboxRouting.js';
 
 const router = express.Router();
 router.use(verifyToken);
@@ -512,6 +512,12 @@ router.get('/drivers', requirePermission('drivers.view'), asyncHandler(async (re
   res.json({ drivers: data || [] });
 }));
 
+router.get('/mapbox-token', requireGlobalScope, requirePermission('drivers.view'), asyncHandler(async (req, res) => {
+  const token = getMapboxAccessToken();
+  if (!token) throw new AppError(503, 'رمز Mapbox غير مضبوط على الخادم', 'MAPBOX_NOT_CONFIGURED');
+  res.json({ token });
+}));
+
 router.get('/drivers/:id', requirePermission('drivers.view'), validate({ params: idParamsSchema }), asyncHandler(async (req, res) => {
   const { data: driver, error } = await supabaseAdmin.from('driver_profiles').select('*, user:users(id, full_name, email, phone, whatsapp, province, area, address, account_status, is_active, created_at), company:merchants(id, company_name, phone, province, area), assignments:driver_assignments(*, order:orders(id, order_number, status, total, created_at))').eq('id', req.params.id).maybeSingle();
   if (error) throw error;
@@ -539,7 +545,7 @@ router.post('/drivers/with-account', requireGlobalScope, requirePermission('driv
   const { data: user, error: userError } = await supabaseAdmin.from('users').insert({ email: req.body.email, password: passwordHash, full_name: req.body.fullName, phone: req.body.phone || null, role: 'driver', account_status: 'active', is_active: true, terms_accepted_at: new Date().toISOString(), privacy_accepted_at: new Date().toISOString(), password_changed_at: new Date().toISOString() }).select('id, email, full_name, phone, account_status, is_active').single();
   if (userError?.code === '23505') throw new AppError(409, 'البريد الإلكتروني أو الهاتف مستخدم بالفعل', 'USER_EXISTS');
   if (userError) throw userError;
-  const { data: driver, error: driverError } = await supabaseAdmin.from('driver_profiles').insert({ user_id: user.id, driver_type: req.body.driverType, company_id: req.body.companyId || null, vehicle_info: {}, plate_number: req.body.plateNumber || null, is_available: req.body.isAvailable, is_active: true }).select().single();
+  const { data: driver, error: driverError } = await supabaseAdmin.from('driver_profiles').insert({ user_id: user.id, driver_type: req.body.driverType, company_id: req.body.companyId || null, vehicle_info: req.body.driverLocation ? { current_location: { ...req.body.driverLocation, updatedAt: new Date().toISOString(), source: 'admin' } } : {}, plate_number: req.body.plateNumber || null, is_available: req.body.isAvailable, is_active: true }).select().single();
   if (driverError) throw driverError;
   const { data: role, error: roleError } = await supabaseAdmin.from('roles').select('id').eq('key', req.body.driverType === 'company' ? 'company_driver' : 'platform_driver').single();
   if (roleError) throw roleError;
@@ -556,6 +562,17 @@ router.put('/drivers/:id/provinces', requireGlobalScope, requirePermission('driv
   if (driver.company_id) assertCompanyScope(req.user, driver.company_id);
   const provinces = await saveDriverProvinces(driver.id, req.body.provinceIds);
   res.json({ message: 'تم تحديث محافظات السائق', provinces });
+}));
+
+router.put('/drivers/:id/location', requireGlobalScope, requirePermission('drivers.update'), validate({ params: idParamsSchema, body: driverLocationSchema }), asyncHandler(async (req, res) => {
+  const { data: driver, error } = await supabaseAdmin.from('driver_profiles').select('id, company_id, vehicle_info').eq('id', req.params.id).maybeSingle();
+  if (error) throw error;
+  if (!driver) throw new AppError(404, 'السائق غير موجود', 'DRIVER_NOT_FOUND');
+  if (driver.company_id) assertCompanyScope(req.user, driver.company_id);
+  const current_location = { ...req.body, updatedAt: new Date().toISOString(), source: 'admin' };
+  const { data, error: updateError } = await supabaseAdmin.from('driver_profiles').update({ vehicle_info: { ...(driver.vehicle_info || {}), current_location }, updated_at: new Date().toISOString() }).eq('id', driver.id).select('id, vehicle_info').single();
+  if (updateError) throw updateError;
+  res.json({ message: 'تم حفظ موقع السائق', location: data.vehicle_info.current_location });
 }));
 
 router.delete('/drivers/:id', requireGlobalScope, requirePermission('drivers.disable'), validate({ params: idParamsSchema }), asyncHandler(async (req, res) => {
