@@ -473,11 +473,24 @@ function buildRouteHtml(accessToken, route, liveDriverLocation) {
       }
     });
 
-    window.__updateDriver = function(lat, lng) {
-      driverLoc = { ...(driverLoc || {}), lat, lng };
-      if (driverMarker && Number.isFinite(lat) && Number.isFinite(lng)) {
-        driverMarker.setLngLat([lng, lat]);
+    window.__updateDriver = function(lat, lng, heading) {
+      if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
+      const start = driverMarker ? driverMarker.getLngLat() : { lng, lat };
+      const target = { lng, lat };
+      driverLoc = { ...(driverLoc || {}), lat, lng, heading: heading ?? driverLoc?.heading };
+      if (!driverMarker) return;
+      const started = performance.now();
+      const duration = 900;
+      function animate(now) {
+        const progress = Math.min(1, (now - started) / duration);
+        const eased = progress * (2 - progress);
+        driverMarker.setLngLat([
+          start.lng + (target.lng - start.lng) * eased,
+          start.lat + (target.lat - start.lat) * eased
+        ]);
+        if (progress < 1) window.requestAnimationFrame(animate);
       }
+      window.requestAnimationFrame(animate);
     };
     window.__setMode = function(mode3d) {
       is3D = Boolean(mode3d);
@@ -752,7 +765,7 @@ export function MapboxRouteMap({ route, liveDriverLocation = null, height = 260 
 
   useEffect(() => {
     if (liveDriverLocation && Number.isFinite(liveDriverLocation.lat) && Number.isFinite(liveDriverLocation.lng)) {
-      webRef.current?.injectJavaScript(`window.__updateDriver && window.__updateDriver(${Number(liveDriverLocation.lat)}, ${Number(liveDriverLocation.lng)}); true;`);
+      webRef.current?.injectJavaScript(`window.__updateDriver && window.__updateDriver(${Number(liveDriverLocation.lat)}, ${Number(liveDriverLocation.lng)}, ${Number.isFinite(Number(liveDriverLocation.heading)) ? Number(liveDriverLocation.heading) : 'null'}); true;`);
     }
   }, [liveDriverLocation]);
 

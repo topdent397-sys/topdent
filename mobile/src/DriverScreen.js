@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Alert, Linking, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert, Linking, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import * as Location from 'expo-location';
 import { Ionicons } from '@expo/vector-icons';
@@ -19,6 +19,8 @@ export default function DriverScreen() {
   const [trackingOn, setTrackingOn] = useState(false);
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [messageOrderId, setMessageOrderId] = useState(null);
+  const [messageText, setMessageText] = useState('');
   const [error, setError] = useState('');
   const watchRef = useRef(null);
   const lastSentRef = useRef(0);
@@ -41,9 +43,15 @@ export default function DriverScreen() {
 
   useFocusEffect(useCallback(() => { load(); }, [load]));
 
+  useEffect(() => {
+    if (!trackingOn) return undefined;
+    const timer = setInterval(load, 5000);
+    return () => clearInterval(timer);
+  }, [trackingOn, load]);
+
   const pushDriverCoords = useCallback(async (coords) => {
     const now = Date.now();
-    if (now - lastSentRef.current < 8000) return;
+    if (now - lastSentRef.current < 2500) return;
     lastSentRef.current = now;
     const payload = {
       lat: Number(coords.latitude),
@@ -84,7 +92,7 @@ export default function DriverScreen() {
       lastSentRef.current = 0;
       await pushDriverCoords(current.coords);
       watchRef.current = await Location.watchPositionAsync(
-        { accuracy: Location.Accuracy.High, timeInterval: 10000, distanceInterval: 20 },
+        { accuracy: Location.Accuracy.BestForNavigation, timeInterval: 3000, distanceInterval: 5 },
         (pos) => { pushDriverCoords(pos.coords); }
       );
       setTrackingOn(true);
@@ -116,6 +124,29 @@ export default function DriverScreen() {
       Alert.alert('تم إرسال الإشعار', res.message || 'تم إشعار الشركة بأنك في الطريق للاستلام.');
     } catch (e) {
       Alert.alert('تعذر إرسال الإشعار', errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const openPhone = (phone) => {
+    if (phone) Linking.openURL(`tel:${phone}`).catch(() => Alert.alert('تعذر الاتصال', 'رقم الهاتف غير متاح.'));
+  };
+
+  const openWhatsApp = (phone) => {
+    if (phone) Linking.openURL(`https://wa.me/${String(phone).replace(/[^0-9]/g, '')}`).catch(() => Alert.alert('تعذر فتح واتساب', 'تأكد من تثبيت واتساب وصحة الرقم.'));
+  };
+
+  const sendMerchantMessage = async (orderId) => {
+    if (!messageText.trim()) return;
+    setBusy(true);
+    try {
+      const res = await api.post(`/orders/${orderId}/driver/message-merchant`, { message: messageText.trim() });
+      Alert.alert('تم الإرسال', res.message || 'تم إرسال الرسالة إلى الشركات.');
+      setMessageText('');
+      setMessageOrderId(null);
+    } catch (e) {
+      Alert.alert('تعذر إرسال الرسالة', errorText(e));
     } finally {
       setBusy(false);
     }
@@ -169,6 +200,10 @@ export default function DriverScreen() {
             <Text style={s.text}>الزبون: {order.customer_name || order.customer?.full_name || '—'}</Text>
             <Text style={s.text}>العنوان: {order.province} · {order.address}</Text>
             <Text style={s.text}>الهاتف: {order.customer_phone || order.customer?.phone || '—'}</Text>
+            <View style={s.contactRow}>
+              {(order.customer_phone || order.customer?.phone) ? <Pressable onPress={() => openPhone(order.customer_phone || order.customer?.phone)} style={s.contactBtn}><Ionicons name="call-outline" size={17} color="#047857" /><Text style={s.contactText}>اتصال بالزبون</Text></Pressable> : null}
+              {order.customer?.whatsapp ? <Pressable onPress={() => openWhatsApp(order.customer.whatsapp)} style={s.whatsappBtn}><Ionicons name="logo-whatsapp" size={17} color="#fff" /><Text style={s.whatsappText}>واتساب</Text></Pressable> : null}
+            </View>
 
             {route ? (
               <View style={s.routeBlock}>
@@ -182,6 +217,10 @@ export default function DriverScreen() {
                     {(stop.items || []).map((it) => (
                       <Text key={it.productId} style={s.stopItem}>• {it.name} × {it.quantity}</Text>
                     ))}
+                    <View style={s.contactRow}>
+                      {stop.phone ? <Pressable onPress={() => openPhone(stop.phone)} style={s.contactBtn}><Ionicons name="call-outline" size={16} color="#047857" /><Text style={s.contactText}>اتصال بالشركة</Text></Pressable> : null}
+                      {stop.whatsapp ? <Pressable onPress={() => openWhatsApp(stop.whatsapp)} style={s.whatsappBtn}><Ionicons name="logo-whatsapp" size={16} color="#fff" /><Text style={s.whatsappText}>واتساب</Text></Pressable> : null}
+                    </View>
                   </View>
                 ))}
                 <MapboxRouteMap route={route} liveDriverLocation={driverMarker} height={240} />
@@ -196,6 +235,17 @@ export default function DriverScreen() {
               <Ionicons name="notifications-outline" size={18} color={colors.primary} />
               <Text style={s.secondaryBtnText}>إشعار الشركة قبل التوجه للاستلام</Text>
             </Pressable>
+
+            <Pressable disabled={busy} onPress={() => setMessageOrderId(messageOrderId === order.id ? null : order.id)} style={[s.secondaryBtn, busy && s.disabled]}>
+              <Ionicons name="chatbubble-ellipses-outline" size={18} color={colors.primary} />
+              <Text style={s.secondaryBtnText}>إرسال رسالة للشركات</Text>
+            </Pressable>
+            {messageOrderId === order.id ? (
+              <View style={s.messageBox}>
+                <TextInput value={messageText} onChangeText={setMessageText} placeholder="اكتب ملاحظة للشركات…" placeholderTextColor={colors.muted} multiline style={s.messageInput} />
+                <Pressable disabled={busy || !messageText.trim()} onPress={() => sendMerchantMessage(order.id)} style={[s.button, (busy || !messageText.trim()) && s.disabled]}><Text style={s.buttonText}>إرسال الرسالة</Text></Pressable>
+              </View>
+            ) : null}
 
             {action && (
               <Pressable
@@ -249,5 +299,12 @@ const s = StyleSheet.create({
   secondaryBtnText: { color: colors.primary, fontWeight: '800', fontSize: 13 },
   button: { backgroundColor: colors.primary, padding: 14, borderRadius: 12, marginTop: 10 },
   buttonText: { color: colors.card, textAlign: 'center', fontWeight: '800' },
-  disabled: { opacity: 0.55 }
+  disabled: { opacity: 0.55 },
+  contactRow: { flexDirection: 'row-reverse', flexWrap: 'wrap', gap: 7, marginTop: 8 },
+  contactBtn: { flexDirection: 'row-reverse', alignItems: 'center', gap: 5, borderWidth: 1, borderColor: '#86efac', backgroundColor: '#f0fdf4', paddingHorizontal: 10, paddingVertical: 8, borderRadius: 10 },
+  contactText: { color: '#047857', fontWeight: '800', fontSize: 12 },
+  whatsappBtn: { flexDirection: 'row-reverse', alignItems: 'center', gap: 5, backgroundColor: '#16a34a', paddingHorizontal: 10, paddingVertical: 8, borderRadius: 10 },
+  whatsappText: { color: '#fff', fontWeight: '800', fontSize: 12 },
+  messageBox: { marginTop: 8, padding: 10, borderRadius: 12, backgroundColor: '#f8fafc', borderWidth: 1, borderColor: colors.border },
+  messageInput: { minHeight: 70, backgroundColor: '#fff', borderWidth: 1, borderColor: colors.border, borderRadius: 10, padding: 10, textAlign: 'right', color: colors.ink }
 });

@@ -26,7 +26,7 @@ export function OrderDetailScreen({ route, navigation }) {
       Alert.alert('تعذر التحميل', errorText(e));
     }
   }, [id]);
-  const refreshTracking = async () => {
+  const refreshTracking = useCallback(async () => {
     try {
       const tr = await api.get(`/mobile/orders/${id}/tracking`);
       if (tr.driverLocation) setLiveDriver(tr.driverLocation);
@@ -34,7 +34,12 @@ export function OrderDetailScreen({ route, navigation }) {
     } catch (e) {
       Alert.alert('تعذر تحديث التتبع', errorText(e));
     }
-  };
+  }, [id]);
+  useEffect(() => {
+    if (!data?.order?.assigned_driver_id) return undefined;
+    const timer = setInterval(() => { refreshTracking(); }, 5000);
+    return () => clearInterval(timer);
+  }, [data?.order?.assigned_driver_id, refreshTracking]);
   useFocusEffect(React.useCallback(() => { load(); }, [load]));
   const update = async () => {
     setBusy(true);

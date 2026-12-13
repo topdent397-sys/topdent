@@ -7,7 +7,7 @@ import { validate } from '../middleware/validate.js';
 import { asyncHandler, AppError, audit, normalizeArabic, pageRange, notify } from '../lib/http.js';
 import { assertOrderAccess, getOrderWithRelations, roleCanTransition, transitionOrder } from '../lib/orderWorkflow.js';
 import { assertCompanyScope } from '../middleware/scope.js';
-import { assignDriverSchema, createOrderSchema, driverProofSchema, idParamsSchema, moneyReceiptSchema, orderQuoteSchema, orderStatusSchema } from '../validation/schemas.js';
+import { assignDriverSchema, createOrderSchema, driverMerchantMessageSchema, driverProofSchema, idParamsSchema, moneyReceiptSchema, orderQuoteSchema, orderStatusSchema } from '../validation/schemas.js';
 import { groupMobileDeliveries } from '../lib/mobileCommerce.js';
 import { calculateMultiStopShippingRoute } from '../lib/mapboxRouting.js';
 
@@ -422,14 +422,22 @@ router.get('/driver/assignments', verifyToken, requireAnyPermission(['orders.vie
   const { data: driver, error: driverError } = await supabaseAdmin.from('driver_profiles').select('id, vehicle_info').eq('user_id', req.user.id).maybeSingle();
   if (driverError) throw driverError;
   if (!driver) throw new AppError(404, 'ملف السائق غير موجود', 'DRIVER_NOT_FOUND');
-  const { data, error } = await supabaseAdmin.from('orders').select('*, customer:users(full_name, phone, whatsapp, province, address), merchant:merchants(id, user_id, company_name, phone), items:order_items(*)').eq('assigned_driver_id', driver.id).in('status', ['assigned_to_driver', 'in_delivery', 'arrived']).order('created_at', { ascending: false });
+  const { data, error } = await supabaseAdmin.from('orders').select('*, customer:users(full_name, phone, whatsapp, province, address), merchant:merchants(id, user_id, company_name, phone, whatsapp), items:order_items(*)').eq('assigned_driver_id', driver.id).in('status', ['assigned_to_driver', 'in_delivery', 'arrived']).order('created_at', { ascending: false });
   if (error) throw error;
   const driverLocation = driver.vehicle_info?.current_location || null;
-  const enriched = (data || []).map((order) => ({
-    ...order,
-    route: order.price_snapshot?.route || order.delivery_rate_snapshot?.route || null,
-    driver_location: driverLocation
-  }));
+  const merchantContacts = new Map((data || []).map((order) => [order.merchant_id, {
+    phone: order.merchant?.phone || null,
+    whatsapp: order.merchant?.whatsapp || null,
+    companyName: order.merchant?.company_name || null
+  }]));
+  const enriched = (data || []).map((order) => {
+    const baseRoute = order.price_snapshot?.route || order.delivery_rate_snapshot?.route || null;
+    const route = baseRoute ? {
+      ...baseRoute,
+      pickupStops: (baseRoute.pickupStops || []).map((stop) => ({ ...stop, ...(merchantContacts.get(stop.merchantId) || {}) }))
+    } : null;
+    return { ...order, route, driver_location: driverLocation };
+  });
   res.json({ orders: enriched, driverLocation });
 }));
 
@@ -534,6 +542,25 @@ router.post('/:id/driver/notify-pickup', verifyToken, requirePermission('orders.
   const recipients = await notifyMerchantsBeforePickup(order, req.user);
   await audit(req.user.id, 'driver_pickup_notified', 'order', order.id, { recipients });
   res.json({ message: 'تم إرسال إشعار للشركة بتوجه السائق للاستلام', recipients });
+}));
+
+router.post('/:id/driver/message-merchant', verifyToken, requirePermission('orders.confirm_delivery'), validate({ params: idParamsSchema, body: driverMerchantMessageSchema }), asyncHandler(async (req, res) => {
+  const order = await getOrderWithRelations(req.params.id);
+  await assertOrderAccess(order, req.user);
+  const { data: driver, error: driverError } = await supabaseAdmin.from('driver_profiles').select('id').eq('user_id', req.user.id).maybeSingle();
+  if (driverError) throw driverError;
+  if (!driver || order.assigned_driver_id !== driver.id) throw new AppError(403, 'فقط السائق المعيّن يمكنه مراسلة الشركة', 'DRIVER_ASSIGNMENT_REQUIRED');
+  const recipients = new Set();
+  const addRecipient = (merchant) => { if (merchant?.user_id) recipients.add(merchant.user_id); };
+  addRecipient(order.merchant);
+  if (order.parent_order_id) {
+    const { data: siblings, error: siblingError } = await supabaseAdmin.from('orders').select('merchant:merchants(user_id)').eq('parent_order_id', order.parent_order_id).eq('assigned_driver_id', driver.id);
+    if (siblingError) throw siblingError;
+    (siblings || []).forEach((row) => addRecipient(row.merchant));
+  }
+  for (const userId of recipients) await notify(userId, 'driver_message', `رسالة من السائق بخصوص الطلب ${order.order_number}`, req.body.message, order.id);
+  await audit(req.user.id, 'driver_message_to_merchants', 'order', order.id, { recipients: recipients.size });
+  res.json({ message: 'تم إرسال الرسالة إلى الشركات', recipients: recipients.size });
 }));
 
 router.post('/:id/driver/accept', verifyToken, requirePermission('orders.confirm_delivery'), validate({ params: idParamsSchema, body: driverProofSchema }), asyncHandler((req, res) => driverTransition(req, res, 'in_delivery', 'driver_assignment_accepted')));

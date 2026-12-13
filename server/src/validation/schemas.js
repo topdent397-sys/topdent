@@ -204,6 +204,7 @@ export const orderStatusSchema = z.object({
 }).strict();
 export const assignDriverSchema = z.object({ driverId: uuid, note: optionalText(1000) }).strict();
 export const driverProofSchema = z.object({ note: optionalText(2000), proofUrl: imagePath.optional().nullable() }).strict();
+export const driverMerchantMessageSchema = z.object({ message: trimmedString(1, 1000) }).strict();
 export const moneyReceiptSchema = z.object({ recipientName: trimmedString(2, 255), amount: money, currency: z.enum(['SYP', 'USD']), notes: optionalText(2000), proofUrl: imagePath.optional().nullable() }).strict();
 
 export const userProfileSchema = z.object({
