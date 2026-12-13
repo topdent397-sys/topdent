@@ -281,6 +281,7 @@ export const companyUpdateSchema = z.object({
 }).strict().refine((value) => Object.keys(value).length > 0, 'حدد حقلاً واحداً على الأقل');
 export const companyStatusSchema = z.object({ isActive: z.boolean() }).strict();
 export const userStatusSchema = z.object({ accountStatus: accountStatusSchema }).strict();
+export const companyManagerPasswordSchema = z.object({ password: z.string().min(12).max(128) }).strict();
 export const roleCreateSchema = z.object({ key: z.string().trim().min(3).max(100).regex(/^[a-z][a-z0-9_]*$/), nameAr: trimmedString(2, 255), description: optionalText(2000) }).strict();
 export const roleUpdateSchema = z.object({ nameAr: trimmedString(2, 255).optional(), description: optionalText(2000), is_active: z.boolean().optional() }).strict().refine((value) => Object.keys(value).length > 0, 'حدد تغييراً واحداً على الأقل');
 export const rolePermissionsSchema = z.object({ permissionIds: z.array(uuid).max(200) }).strict();

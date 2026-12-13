@@ -8,7 +8,7 @@ import { asyncHandler, AppError, audit, notify, pageRange } from '../lib/http.js
 import { assertCanGrantRole, assertAssignableScope, getRoleWithPermissions } from '../services/permissionService.js';
 import { assertOrderAccess, getOrderWithRelations, transitionOrder } from '../lib/orderWorkflow.js';
 import {
-  assignDriverSchema, companyCreateSchema, companyStatusSchema, companyUpdateSchema, deliveryIssueSchema,
+  assignDriverSchema, companyCreateSchema, companyManagerPasswordSchema, companyStatusSchema, companyUpdateSchema, deliveryIssueSchema,
   driverCreateSchema, driverAccountCreateSchema, driverLocationSchema, driverProvincesSchema, driverStatusSchema, idParamsSchema, notificationBroadcastSchema, orderStatusSchema,
   platformProductUpdateSchema, platformUserCreateSchema, productStatusSchema, roleAssignmentSchema, roleCreateSchema, rolePermissionsSchema, roleUpdateSchema, userStatusSchema, createCategorySchema, createSubCategorySchema, universitySchema, deliveryRateSchema, deliverySpeedParamsSchema
   , bannerSchema, updateBannerSchema, createOfferSchema, updateOfferSchema, approvalSchema, shippingSettingsSchema
@@ -228,6 +228,16 @@ router.patch('/companies/:id/approval', requirePermission('companies.update'), v
   await notify(company.user_id, 'merchant_approval', req.body.approved ? 'تمت الموافقة على شركتك' : 'تم رفض تسجيل الشركة', req.body.approved ? `أصبحت شركة ${company.company_name} جاهزة للعمل.` : req.body.reason);
   await audit(req.user.id, 'merchant_approval_updated', 'merchant', company.id, req.body, company.id, company, data, req.user.roles?.[0]);
   res.json({ message: req.body.approved ? 'تمت الموافقة على الشركة' : 'تم رفض الشركة مع تسجيل السبب', company: data });
+}));
+
+router.patch('/companies/:id/manager-password', requireGlobalScope, requirePermission('users.update'), validate({ params: idParamsSchema, body: companyManagerPasswordSchema }), asyncHandler(async (req, res) => {
+  const company = await findCompany(req.params.id, req.user, 'users.update');
+  if (!company.user_id) throw new AppError(404, 'لا يوجد مدير مرتبط بهذه الشركة', 'COMPANY_MANAGER_NOT_FOUND');
+  const passwordHash = await bcrypt.hash(req.body.password, 12);
+  const { error } = await supabaseAdmin.from('users').update({ password: passwordHash, password_changed_at: new Date().toISOString(), updated_at: new Date().toISOString() }).eq('id', company.user_id);
+  if (error) throw error;
+  await audit(req.user.id, 'company_manager_password_reset', 'company', company.id, { managerUserId: company.user_id }, company.id, null, { reset: true }, req.user.roles?.[0]);
+  res.json({ message: 'تم تعيين كلمة مرور جديدة لمدير الشركة' });
 }));
 
 router.get('/companies/:id/team', requireGlobalScope, requirePermission('companies.manage_team'), validate({ params: idParamsSchema }), asyncHandler(async (req, res) => {
