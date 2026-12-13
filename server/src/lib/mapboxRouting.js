@@ -97,16 +97,22 @@ export async function getShippingSettings() {
   }
 }
 
-export async function resolveDriverOrigin(pickupStops, defaultDriverLocation = DEFAULT_CENTER) {
+export async function resolveDriverOrigin(pickupStops, defaultDriverLocation = DEFAULT_CENTER, { customerProvince = null, merchantIds = [] } = {}) {
   try {
     const { data, error } = await supabaseAdmin
       .from('driver_profiles')
-      .select('id, user_id, driver_type, is_active, is_available, vehicle_info, user:users(full_name)')
+      .select('id, user_id, driver_type, company_id, is_active, is_available, vehicle_info, user:users(full_name, is_active), provinces:driver_provinces(province:provinces(name))')
       .eq('is_available', true);
     if (error) throw error;
 
-    const liveDrivers = (data || [])
-      .filter((d) => d.is_active !== false)
+    const wantedProvince = String(customerProvince || '').trim().toLowerCase();
+    const eligible = (data || []).filter((driver) => {
+      if (driver.driver_type === 'company' && !merchantIds.includes(driver.company_id)) return false;
+      const assigned = (driver.provinces || []).map((row) => String(row.province?.name || '').trim().toLowerCase()).filter(Boolean);
+      return !assigned.length || !wantedProvince || assigned.includes(wantedProvince);
+    });
+    const liveDrivers = eligible
+      .filter((d) => d.is_active !== false && d.user?.is_active !== false)
       .map((d) => {
         const loc = d.vehicle_info?.current_location;
         if (!loc || !isValidCoord(loc.lat, loc.lng)) return null;
@@ -286,6 +292,7 @@ export function allocateShippingAcrossMerchants(merchantIds, totalShippingCost) 
 export async function calculateMultiStopShippingRoute({
   lines,
   customerLocation,
+  customerProvince = null,
   settingsOverride = null,
   driverOriginOverride = null,
   fetchImpl = fetch
@@ -301,7 +308,7 @@ export async function calculateMultiStopShippingRoute({
 
   const settings = settingsOverride || await getShippingSettings();
   const initialStops = lines.map((line) => extractProductLocation(line.product));
-  const driverOrigin = driverOriginOverride || await resolveDriverOrigin(initialStops, settings.defaultDriverLocation);
+  const driverOrigin = driverOriginOverride || await resolveDriverOrigin(initialStops, settings.defaultDriverLocation, { customerProvince, merchantIds: [...new Set(lines.map((line) => line.product.merchant_id))] });
   const pickupStops = buildOrderedPickupStops(lines, driverOrigin, customer);
 
   const waypoints = [driverOrigin, ...pickupStops, customer];

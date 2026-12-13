@@ -111,7 +111,7 @@ export async function buildQuote({ items, deliverySpeed = 'normal', province = '
   const discountInfo = await eligibleDiscount(discountCode, userId, lines);
   const merchantQuotes = [];
   const routeDelivery = (mobileCheckout && customerLocation)
-    ? await calculateMultiStopShippingRoute({ lines, customerLocation })
+    ? await calculateMultiStopShippingRoute({ lines, customerLocation, customerProvince: province })
     : null;
   const mobileDelivery = (!routeDelivery && mobileCheckout) ? groupMobileDeliveries(await Promise.all(lines.map(async (line) => {
     const delivery = await deliveryQuoteForMerchant(

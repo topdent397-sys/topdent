@@ -2,6 +2,7 @@ import { supabaseAdmin } from '../config/supabase.js';
 import { AppError, audit, notify } from './http.js';
 import { can, canAny, canAccessCompany } from '../services/permissionService.js';
 import { ensureInvoiceForOrder } from '../services/invoiceService.js';
+import { autoAssignReadyGroup } from './driverDispatch.js';
 
 export const ORDER_TRANSITIONS = Object.freeze({
   new: ['pending_review', 'cancelled'],
@@ -110,9 +111,18 @@ export async function transitionOrder({ order, actor, toStatus, reason, extra = 
   }
 
   const updated = { ...order, ...updatedRow, ...updates };
+  if (toStatus === 'ready_for_delivery' && order.order_type === 'merchant') {
+    try {
+      const dispatch = await autoAssignReadyGroup(updated);
+      if (dispatch) updated.status = 'assigned_to_driver';
+    } catch (dispatchError) {
+      console.warn('automatic driver assignment skipped:', dispatchError?.message || dispatchError);
+    }
+  }
   if (toStatus === 'completed' && order.order_type === 'merchant') await ensureInvoiceForOrder(updated);
-  await audit(actor.id, 'order_status_changed', 'order', order.id, { from: order.status, to: toStatus, reason: reason || null }, order.merchant_id, { status: order.status }, { status: toStatus });
-  await notify(order.user_id, 'order_status', 'تحديث حالة الطلب', `تم تحديث الطلب ${order.order_number} إلى: ${toStatus}`, order.id);
+  const finalStatus = updated.status;
+  await audit(actor.id, 'order_status_changed', 'order', order.id, { from: order.status, to: finalStatus, reason: reason || null }, order.merchant_id, { status: order.status }, { status: finalStatus });
+  await notify(order.user_id, 'order_status', 'تحديث حالة الطلب', `تم تحديث الطلب ${order.order_number} إلى: ${finalStatus}`, order.id);
   return updated;
 }
 
