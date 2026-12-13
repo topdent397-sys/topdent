@@ -12,7 +12,8 @@ const date = z.coerce.date();
 export const geoLocationSchema = z.object({
   lat: z.coerce.number().finite().min(-90).max(90),
   lng: z.coerce.number().finite().min(-180).max(180),
-  address: optionalText(500)
+  address: optionalText(500),
+  province: optionalText(100)
 }).strict();
 
 export const idParamsSchema = z.object({ id: uuid }).strict();

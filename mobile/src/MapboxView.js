@@ -64,6 +64,28 @@ async function resolveAddress(lat, lng, accessToken = '') {
   return formatCoords({ lat, lng });
 }
 
+async function resolveLocationDetails(lat, lng, accessToken = '') {
+  if (accessToken) {
+    try {
+      const url = `https://api.mapbox.com/geocoding/v5/mapbox.places/${lng},${lat}.json?language=ar&limit=1&access_token=${encodeURIComponent(accessToken)}`;
+      const res = await fetch(url);
+      if (res.ok) {
+        const json = await res.json();
+        const feature = json?.features?.[0];
+        const region = (feature?.context || []).find((item) => item.id?.startsWith('region'));
+        const place = (feature?.context || []).find((item) => item.id?.startsWith('place'));
+        return { address: feature?.place_name || formatCoords({ lat, lng }), province: region?.text || place?.text || null };
+      }
+    } catch {}
+  }
+  try {
+    const places = await Location.reverseGeocodeAsync({ latitude: lat, longitude: lng });
+    const first = places?.[0];
+    if (first) return { address: [first.street, first.district, first.city, first.region].filter(Boolean).join('، ') || formatCoords({ lat, lng }), province: first.region || first.city || null };
+  } catch {}
+  return { address: formatCoords({ lat, lng }), province: null };
+}
+
 export async function captureCurrentLocation() {
   const permission = await Location.requestForegroundPermissionsAsync();
   if (!permission.granted) {
@@ -83,8 +105,8 @@ export async function captureCurrentLocation() {
   const lat = Number(position.coords.latitude);
   const lng = Number(position.coords.longitude);
   const config = await fetchMapConfig();
-  const address = await resolveAddress(lat, lng, config.accessToken);
-  return { lat, lng, address };
+  const details = await resolveLocationDetails(lat, lng, config.accessToken);
+  return { lat, lng, ...details };
 }
 
 function buildPickerHtml(accessToken, initialLat, initialLng) {
@@ -628,8 +650,8 @@ export function MapboxPickerModal({ visible, initialLocation, title = 'تحدي�
     if (!selected || !Number.isFinite(Number(selected.lat)) || !Number.isFinite(Number(selected.lng))) return;
     setBusy(true);
     try {
-      const address = liveAddress || await resolveAddress(Number(selected.lat), Number(selected.lng), config?.accessToken || '');
-      onConfirm({ lat: Number(selected.lat), lng: Number(selected.lng), address });
+      const details = await resolveLocationDetails(Number(selected.lat), Number(selected.lng), config?.accessToken || '');
+      onConfirm({ lat: Number(selected.lat), lng: Number(selected.lng), address: liveAddress || details.address, province: details.province || selected.province || null });
     } finally {
       setBusy(false);
     }
@@ -850,6 +872,7 @@ export function LocationPickerCard({
 }) {
   const [mapOpen, setMapOpen] = useState(false);
   const [gpsBusy, setGpsBusy] = useState(false);
+  const [mapInitialLocation, setMapInitialLocation] = useState(null);
 
   const shareCurrent = useCallback(async () => {
     setGpsBusy(true);
@@ -862,6 +885,21 @@ export function LocationPickerCard({
       setGpsBusy(false);
     }
   }, [onChange]);
+
+  const openMapFromCurrentLocation = useCallback(async () => {
+    setGpsBusy(true);
+    try {
+      const loc = await captureCurrentLocation();
+      if (loc) {
+        setMapInitialLocation(loc);
+        setMapOpen(true);
+      }
+    } catch (e) {
+      Alert.alert('تعذر فتح الخريطة', errorText(e));
+    } finally {
+      setGpsBusy(false);
+    }
+  }, []);
 
   return (
     <View style={s.pickerCard}>
@@ -876,9 +914,9 @@ export function LocationPickerCard({
           <Ionicons name="navigate" size={18} color="#fff" />
           <Text style={s.gpsBtnText}>{gpsBusy ? 'جارٍ التحديد…' : 'مشاركة الموقع الحالي'}</Text>
         </Pressable>
-        <Pressable accessibilityRole="button" onPress={() => setMapOpen(true)} style={[s.actionBtn, s.mapBtn]}>
+        <Pressable accessibilityRole="button" disabled={gpsBusy} onPress={openMapFromCurrentLocation} style={[s.actionBtn, s.mapBtn, gpsBusy && s.disabled]}>
           <Ionicons name="map-outline" size={18} color={C.primary} />
-          <Text style={s.mapBtnText}>تحديد على الخريطة</Text>
+          <Text style={s.mapBtnText}>{gpsBusy ? 'جارٍ تشغيل الموقع…' : 'تحديد على الخريطة'}</Text>
         </Pressable>
       </View>
 
@@ -895,11 +933,12 @@ export function LocationPickerCard({
 
       <MapboxPickerModal
         visible={mapOpen}
-        initialLocation={value}
+        initialLocation={mapInitialLocation || value}
         title={title}
         onClose={() => setMapOpen(false)}
         onConfirm={(loc) => {
           setMapOpen(false);
+          setMapInitialLocation(null);
           onChange(loc);
         }}
       />

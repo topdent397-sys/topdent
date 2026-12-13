@@ -4,7 +4,6 @@ import * as ImagePicker from 'expo-image-picker';
 import { Ionicons } from '@expo/vector-icons';
 import api, { errorText } from './api';
 import { colors } from './theme';
-import { ProvinceSelect } from './ui';
 import { LocationPickerCard } from './MapboxView';
 import { accessFor, imageUrls, listingPayload, validateListing } from './domain.cjs';
 
@@ -35,15 +34,16 @@ export default function ListingScreen({ route, navigation, user }) {
   const set = (key, value) => setForm((f) => ({ ...f, [key]: value }));
   useEffect(() => {
     let alive = true;
-    Promise.all([api.get('/users/me'), api.get('/catalog/categories'), id ? api.get(`/mobile/listings/${id}`) : null])
-      .then(([u, c, p]) => {
+    Promise.all([api.get('/users/me'), api.get('/catalog/categories'), id ? api.get(`/mobile/listings/${id}`) : null, company ? api.get('/merchants/dashboard') : null])
+      .then(([u, c, p, merchantData]) => {
         if (!alive) return;
         setCategories(c.categories || []);
         const contact = p?.metadata?.seller_contact || {};
+        const merchant = merchantData?.merchant || {};
         setForm({
           ...initial, category: p?.category || c.categories?.[0]?.name || '',
-          sellerName: contact.name || u.full_name || '', sellerPhone: contact.phone || u.phone || '',
-          sellerWhatsapp: contact.whatsapp || u.whatsapp || '', sellerProvince: p?.seller_province || u.province || '',
+          sellerName: contact.name || merchant.company_name || u.full_name || '', sellerPhone: contact.phone || merchant.phone || u.phone || '',
+          sellerWhatsapp: contact.whatsapp || merchant.whatsapp || u.whatsapp || '', sellerProvince: p?.seller_province || u.province || '',
           ...(p ? {
             name: p.name || '', nameEn: p.name_en || '', description: p.description || '', condition: p.condition,
             price: String(p.price), currency: p.currency, stockQuantity: String(p.stock_quantity),
@@ -57,7 +57,7 @@ export default function ListingScreen({ route, navigation, user }) {
         if (p) setImages(imageUrls(p).map((uri) => ({ uri, remote: true })));
       }).catch((e) => alive && setError(errorText(e))).finally(() => alive && setLoading(false));
     return () => { alive = false; };
-  }, [id]);
+  }, [id, company]);
   const pick = async (camera = false) => {
     if (images.length >= 10) return;
     try {
@@ -122,16 +122,13 @@ export default function ListingScreen({ route, navigation, user }) {
     <View style={s.row}>{[['SYP', 'ليرة سورية'], ['USD', 'دولار أمريكي']].map(([v, label]) => <Choice key={v} label={label} active={form.currency === v} onPress={() => set('currency', v)} />)}</View>
     <Text style={s.label}>التصنيف</Text>
     <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.row}>{categories.map((c) => <Choice key={c.id} label={c.name} active={form.category === c.name} onPress={() => set('category', c.name)} />)}</ScrollView>
-    <ProvinceSelect value={form.sellerProvince} onChange={(v) => set('sellerProvince', v)} />
     <LocationPickerCard
       title="موقع المنتج (مطلوب لاستلام السائق)"
-      subtitle="شارك موقعك الحالي بدقة أو حدد موقع المنتج على خريطة Mapbox ليتمكن سائق TopDent من استلامه وحساب تكلفة الشحن بدقة."
+      subtitle="اضغط تحديد على الخريطة للسماح بالموقع وفتح الخريطة على موقعك الحالي، ثم حرّك الخريطة للمكان الدقيق. سيتم استخراج المحافظة تلقائياً."
       value={form.pickupLocation}
-      onChange={(loc) => set('pickupLocation', loc)}
+      onChange={(loc) => setForm((current) => ({ ...current, pickupLocation: loc, sellerProvince: loc.province || current.sellerProvince }))}
     />
     {[['sellerName', 'اسم المستخدم'], ['sellerPhone', 'رقم الموبايل'], ['sellerWhatsapp', 'رقم الواتساب']].map(([key, label]) => <Field key={key} label={label} value={form[key]} onChange={(v) => set(key, v)} />)}
-    <Text style={s.label}>إمكانية توفير التوصيل لفريق TopDent</Text>
-    {[['deliveryInsideProvince', 'داخل المحافظة'], ['deliveryOutsideProvince', 'خارج المحافظة']].map(([key, label]) => <Choice key={key} label={`${form[key] ? '✓' : '—'} ${label}`} active={form[key]} onPress={() => set(key, !form[key])} />)}
     {form.condition === 'used' && <>
       <Choice label="أقر بمطابقة الصور والوصف لحالة المنتج" active={form.sellerDeclaration} onPress={() => set('sellerDeclaration', !form.sellerDeclaration)} />
       <Choice label="أوافق على شروط ورسوم المنصة" active={form.platformFeeAccepted} onPress={() => set('platformFeeAccepted', !form.platformFeeAccepted)} />

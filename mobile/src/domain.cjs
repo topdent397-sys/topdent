@@ -14,7 +14,7 @@ function numberInput(value) {
 }
 function listingPayload(form, images) {
   const pickupLocation = form.pickupLocation && Number.isFinite(Number(form.pickupLocation.lat)) && Number.isFinite(Number(form.pickupLocation.lng))
-    ? { lat: Number(form.pickupLocation.lat), lng: Number(form.pickupLocation.lng), address: form.pickupLocation.address || null }
+    ? { lat: Number(form.pickupLocation.lat), lng: Number(form.pickupLocation.lng), address: form.pickupLocation.address || null, province: form.pickupLocation.province || form.sellerProvince || null }
     : undefined;
   return {
     name: form.name.trim(), nameEn: form.nameEn.trim() || null,
@@ -22,7 +22,7 @@ function listingPayload(form, images) {
     condition: form.condition, price: numberInput(form.price), currency: form.currency,
     stockQuantity: numberInput(form.stockQuantity), manufacturer: form.manufacturer.trim() || null,
     countryOfOrigin: form.countryOfOrigin.trim() || null,
-    sellerProvince: form.sellerProvince, sellerUniversity: form.sellerUniversity.trim() || null,
+    sellerProvince: form.sellerProvince || pickupLocation?.province || null, sellerUniversity: form.sellerUniversity.trim() || null,
     deliveryInsideProvince: form.deliveryInsideProvince,
     deliveryOutsideProvince: form.deliveryOutsideProvince,
     deliveryProvider: 'platform',
@@ -49,7 +49,7 @@ function validateListing(form, imageCount) {
   if (!['SYP', 'USD'].includes(form.currency)) return 'اختر العملة.';
   if (!Number.isInteger(numberInput(form.stockQuantity)) || numberInput(form.stockQuantity) < 1 || numberInput(form.stockQuantity) > 1000000) return 'أدخل عدد قطع صحيحاً من 1 إلى مليون.';
   if (form.description.trim().length < 10) return 'الوصف يجب ألا يقل عن 10 محارف.';
-  if (!form.sellerProvince) return 'اختر المحافظة.';
+  if (!form.sellerProvince && !form.pickupLocation?.province) return 'حدد موقع المنتج على الخريطة لاستخراج المحافظة تلقائياً.';
   if (!form.sellerName.trim() || !/^\+?\d{7,25}$/.test(form.sellerPhone.trim())) return 'أدخل اسمك ورقم هاتف صالحاً.';
   if (imageCount < 2 || imageCount > 10) return 'اختر من صورتين إلى عشر صور.';
   if (form.condition === 'used') {

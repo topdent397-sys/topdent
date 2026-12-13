@@ -112,7 +112,8 @@ router.put('/listings/:id', verifyToken, validate({ params: idParamsSchema, body
           pickup_location: {
             lat: Number(body.pickupLocation.lat),
             lng: Number(body.pickupLocation.lng),
-            address: body.pickupLocation.address || null
+            address: body.pickupLocation.address || null,
+            province: body.pickupLocation.province || body.sellerProvince || null
           }
         }
       }
