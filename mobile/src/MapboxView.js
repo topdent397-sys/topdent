@@ -322,7 +322,7 @@ function buildPickerHtml(accessToken, initialLat, initialLng) {
 </html>`;
 }
 
-function buildRouteHtml(accessToken, route, liveDriverLocation) {
+function buildRouteHtml(accessToken, route, liveDriverLocation, navigationMode = false) {
   const safeToken = JSON.stringify(accessToken || '');
   const safeRoute = JSON.stringify(route || {});
   const safeDriver = JSON.stringify(liveDriverLocation || route?.driverOrigin || null);
@@ -351,8 +351,8 @@ function buildRouteHtml(accessToken, route, liveDriverLocation) {
     animation: pulse 1.8s infinite ease-out;
   }
   .marker-driver {
-    position: relative; width: 22px; height: 22px; border-radius: 50%; background: linear-gradient(145deg, #3b82f6, #1d4ed8);
-    border: 3px solid #fff; box-shadow: 0 3px 12px rgba(37,99,235,0.6);
+    position: relative; width: 22px; height: 22px; border-radius: 50%; background: linear-gradient(145deg, ${navigationMode ? '#f87171' : '#3b82f6'}, ${navigationMode ? '#dc2626' : '#1d4ed8'});
+    border: 3px solid #fff; box-shadow: 0 3px 12px ${navigationMode ? 'rgba(220,38,38,0.65)' : 'rgba(37,99,235,0.6)'};
   }
   @keyframes pulse { 0% { transform: scale(0.7); opacity: 0.9; } 100% { transform: scale(1.75); opacity: 0; } }
 </style>
@@ -374,6 +374,7 @@ function buildRouteHtml(accessToken, route, liveDriverLocation) {
     let is3D = false;
     let currentStyle = 'streets';
     let driverMarker = null;
+    const navigationMode = ${Boolean(navigationMode)};
     const fallbackCenter = driverLoc ? [driverLoc.lng, driverLoc.lat] : [36.2765, 33.5138];
 
     const map = new mapboxgl.Map({
@@ -444,6 +445,22 @@ function buildRouteHtml(accessToken, route, liveDriverLocation) {
       }
     }
 
+    function trimRouteToDriver(lat, lng) {
+      if (!navigationMode || !route.geometry || !Array.isArray(route.geometry.coordinates) || !map.getSource('route')) return;
+      const coords = route.geometry.coordinates;
+      let nearest = 0;
+      let nearestDistance = Infinity;
+      coords.forEach((coord, index) => {
+        const dx = Number(coord[0]) - Number(lng);
+        const dy = Number(coord[1]) - Number(lat);
+        const distance = dx * dx + dy * dy;
+        if (distance < nearestDistance) { nearestDistance = distance; nearest = index; }
+      });
+      const remaining = coords.slice(Math.max(0, nearest), coords.length);
+      if (remaining.length >= 2) map.getSource('route').setData({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: remaining } });
+      map.easeTo({ center: [Number(lng), Number(lat)], duration: 700, essential: true });
+    }
+
     map.on('style.load', () => {
       sync3DBuildings();
       addRouteLayers();
@@ -501,6 +518,7 @@ function buildRouteHtml(accessToken, route, liveDriverLocation) {
       const start = driverMarker ? driverMarker.getLngLat() : { lng, lat };
       const target = { lng, lat };
       driverLoc = { ...(driverLoc || {}), lat, lng, heading: heading ?? driverLoc?.heading };
+      trimRouteToDriver(lat, lng);
       if (!driverMarker) return;
       const started = performance.now();
       const duration = 900;
@@ -514,6 +532,9 @@ function buildRouteHtml(accessToken, route, liveDriverLocation) {
         if (progress < 1) window.requestAnimationFrame(animate);
       }
       window.requestAnimationFrame(animate);
+    };
+    window.__followDriver = function() {
+      if (driverLoc && Number.isFinite(driverLoc.lat) && Number.isFinite(driverLoc.lng)) map.easeTo({ center: [driverLoc.lng, driverLoc.lat], zoom: Math.max(map.getZoom(), 16.2), duration: 650, essential: true });
     };
     window.__setMode = function(mode3d) {
       is3D = Boolean(mode3d);
@@ -774,7 +795,7 @@ export function MapboxPickerModal({ visible, initialLocation, title = 'تحدي�
   );
 }
 
-export function MapboxRouteMap({ route, liveDriverLocation = null, height = 260 }) {
+export function MapboxRouteMap({ route, liveDriverLocation = null, height = 260, navigationMode = false }) {
   const [config, setConfig] = useState(null);
   const [is3D, setIs3D] = useState(false);
   const [satellite, setSatellite] = useState(false);
@@ -793,8 +814,8 @@ export function MapboxRouteMap({ route, liveDriverLocation = null, height = 260 
   }, [liveDriverLocation]);
 
   const html = useMemo(
-    () => (config?.accessToken && route ? buildRouteHtml(config.accessToken, route, liveDriverLocation) : ''),
-    [config?.accessToken, route, liveDriverLocation]
+    () => (config?.accessToken && route ? buildRouteHtml(config.accessToken, route, liveDriverLocation, navigationMode) : ''),
+    [config?.accessToken, route, liveDriverLocation, navigationMode]
   );
 
   const toggle3D = () => {
@@ -838,7 +859,7 @@ export function MapboxRouteMap({ route, liveDriverLocation = null, height = 260 
   }
 
   return (
-    <View style={[s.routeBox, { height }]}>
+    <View style={[s.routeBox, { height }, navigationMode && s.navigationRouteBox]}>
       <WebView
         ref={webRef}
         originWhitelist={['*']}
@@ -855,9 +876,10 @@ export function MapboxRouteMap({ route, liveDriverLocation = null, height = 260 
         <Pressable onPress={toggleSatellite} style={[s.miniPill, satellite && s.fabPillActive]}>
           <Text style={[s.miniPillText, satellite && s.fabPillTextActive]}>{satellite ? 'قمر صناعي' : 'شوارع'}</Text>
         </Pressable>
+        {navigationMode ? <Pressable onPress={() => webRef.current?.injectJavaScript('window.__followDriver && window.__followDriver(); true;')} style={s.locationPill}><Ionicons name="locate" size={16} color="#dc2626" /><Text style={s.miniPillText}>موقعي</Text></Pressable> : null}
       </View>
       <View style={s.legendBar}>
-        <Text style={s.legendItem}>🔵 السائق</Text>
+        <Text style={s.legendItem}>{navigationMode ? '🔴 السائق' : '🔵 السائق'}</Text>
         <Text style={s.legendItem}>🟠 استلام ({route.pickupStops?.length || 0})</Text>
         <Text style={s.legendItem}>🟢 الزبون</Text>
       </View>
@@ -1001,8 +1023,10 @@ const s = StyleSheet.create({
   unconfiguredBody: { color: C.muted, fontSize: 14, lineHeight: 22, textAlign: 'center' },
   muted: { color: C.muted, textAlign: 'center' },
   routeBox: { width: '100%', borderRadius: 16, overflow: 'hidden', borderWidth: 1, borderColor: C.border, marginVertical: 10, backgroundColor: '#e2e8f0', position: 'relative' },
+  navigationRouteBox: { marginVertical: 0, borderWidth: 0, borderRadius: 0 },
   routeControls: { position: 'absolute', top: 10, right: 10, flexDirection: 'row-reverse', gap: 6, zIndex: 15 },
   miniPill: { paddingHorizontal: 10, paddingVertical: 6, borderRadius: 10, backgroundColor: 'rgba(255,255,255,0.95)', borderWidth: 1, borderColor: C.border, ...shadow, elevation: 4 },
+  locationPill: { flexDirection: 'row-reverse', alignItems: 'center', gap: 4, paddingHorizontal: 10, paddingVertical: 6, borderRadius: 10, backgroundColor: 'rgba(255,255,255,0.95)', borderWidth: 1, borderColor: '#fecaca', ...shadow, elevation: 4 },
   miniPillText: { color: C.ink, fontSize: 11, fontWeight: '900' },
   legendBar: { flexDirection: 'row-reverse', justifyContent: 'space-around', backgroundColor: '#ffffff', paddingVertical: 7, borderTopWidth: 1, borderTopColor: C.border },
   legendItem: { color: C.ink, fontSize: 11, fontWeight: '700' },

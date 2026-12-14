@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Alert, Linking, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Alert, Dimensions, Linking, Modal, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import * as Location from 'expo-location';
 import { Ionicons } from '@expo/vector-icons';
@@ -21,6 +21,9 @@ export default function DriverScreen() {
   const [busy, setBusy] = useState(false);
   const [messageOrderId, setMessageOrderId] = useState(null);
   const [messageText, setMessageText] = useState('');
+  const [navigationOrder, setNavigationOrder] = useState(null);
+  const [navigationStarted, setNavigationStarted] = useState(false);
+  const [actionsOrderId, setActionsOrderId] = useState(null);
   const [error, setError] = useState('');
   const watchRef = useRef(null);
   const lastSentRef = useRef(0);
@@ -99,6 +102,62 @@ export default function DriverScreen() {
     } catch (e) {
       Alert.alert('تعذر تفعيل التتبع', errorText(e));
     }
+  };
+
+  const prepareNavigation = async (order) => {
+    try {
+      const permission = await Location.requestForegroundPermissionsAsync();
+      if (!permission.granted) {
+        return Alert.alert('صلاحية الموقع مطلوبة', 'اسمح للتطبيق بالوصول إلى موقعك لفتح الملاحة وتتبع تقدمك على الطريق.', [
+          { text: 'إلغاء', style: 'cancel' },
+          ...(!permission.canAskAgain ? [{ text: 'الإعدادات', onPress: () => Linking.openSettings().catch(() => {}) }] : [])
+        ]);
+      }
+      const current = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.BestForNavigation });
+      const loc = { lat: Number(current.coords.latitude), lng: Number(current.coords.longitude), heading: current.coords.heading };
+      setLiveLocation({ ...loc, driverName: 'موقعك الحالي' });
+      setNavigationOrder({ ...order, navigationLocation: loc });
+      setNavigationStarted(false);
+    } catch (e) {
+      Alert.alert('تعذر فتح الملاحة', errorText(e));
+    }
+  };
+
+  const beginNavigation = async () => {
+    if (!navigationOrder) return;
+    try {
+      lastSentRef.current = 0;
+      const current = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.BestForNavigation });
+      await pushDriverCoords(current.coords);
+      watchRef.current = await Location.watchPositionAsync(
+        { accuracy: Location.Accuracy.BestForNavigation, timeInterval: 2500, distanceInterval: 4 },
+        (pos) => { pushDriverCoords(pos.coords); }
+      );
+      setTrackingOn(true);
+      setNavigationStarted(true);
+      if (navigationOrder.status === 'assigned_to_driver') {
+        await update(navigationOrder.id, 'accept');
+        setNavigationOrder((currentOrder) => ({ ...currentOrder, status: 'in_delivery' }));
+      }
+    } catch (e) {
+      Alert.alert('تعذر بدء التتبع', errorText(e));
+    }
+  };
+
+  const closeNavigation = () => {
+    if (navigationStarted) stopTracking();
+    setNavigationOrder(null);
+    setNavigationStarted(false);
+  };
+
+  const navigationAction = navigationOrder ? ({ assigned_to_driver: ['accept', 'بدء الطلب والتوجه للاستلام'], in_delivery: ['arrive', 'تأكيد الوصول للزبون'], arrived: ['deliver', 'تأكيد التسليم'] })[navigationOrder.status] : null;
+
+  const runNavigationAction = async () => {
+    if (!navigationOrder || !navigationAction) return;
+    if (!navigationStarted) return beginNavigation();
+    await update(navigationOrder.id, navigationAction[0]);
+    if (navigationAction[0] === 'deliver') closeNavigation();
+    else setNavigationOrder((currentOrder) => ({ ...currentOrder, status: navigationAction[0] === 'arrive' ? 'arrived' : currentOrder.status }));
   };
 
   useEffect(() => () => {
@@ -229,6 +288,12 @@ export default function DriverScreen() {
               </View>
             ) : null}
 
+            <Pressable onPress={() => setActionsOrderId(actionsOrderId === order.id ? null : order.id)} style={s.actionsFab}>
+              <Ionicons name={actionsOrderId === order.id ? 'close' : 'ellipsis-horizontal'} size={20} color="#fff" />
+              <Text style={s.actionsFabText}>{actionsOrderId === order.id ? 'إغلاق الخيارات' : 'خيارات الطلب'}</Text>
+            </Pressable>
+
+            {actionsOrderId === order.id ? <View style={s.actionsPanel}>
             <Pressable
               disabled={busy}
               onPress={() => notifyCompany(order.id)}
@@ -248,17 +313,15 @@ export default function DriverScreen() {
                 <Pressable disabled={busy || !messageText.trim()} onPress={() => sendMerchantMessage(order.id)} style={[s.button, (busy || !messageText.trim()) && s.disabled]}><Text style={s.buttonText}>إرسال الرسالة</Text></Pressable>
               </View>
             ) : null}
+            </View> : null}
 
             {action && (
               <Pressable
                 disabled={busy}
-                onPress={() => Alert.alert('تأكيد تحديث المهمة', action[1], [
-                  { text: 'إلغاء', style: 'cancel' },
-                  { text: 'تأكيد', onPress: () => update(order.id, action[0]) }
-                ])}
+                onPress={() => action[0] === 'accept' ? prepareNavigation(order) : update(order.id, action[0])}
                 style={[s.button, busy && s.disabled]}
               >
-                <Text style={s.buttonText}>{action[1]}</Text>
+                <Text style={s.buttonText}>{action[0] === 'accept' ? 'فتح الملاحة وبدء الطلب' : action[1]}</Text>
               </Pressable>
             )}
           </View>
@@ -268,6 +331,27 @@ export default function DriverScreen() {
       {!loading && !items.length && !error && (
         <Text style={s.text}>لا توجد مهام توصيل مسندة إليك حالياً.</Text>
       )}
+      <Modal visible={Boolean(navigationOrder)} animationType="slide" onRequestClose={closeNavigation}>
+        {navigationOrder ? (() => {
+          const navigationRoute = navigationOrder.route || navigationOrder.price_snapshot?.route || navigationOrder.delivery_rate_snapshot?.route;
+          const navigationPhone = navigationOrder.customer_phone || navigationOrder.customer?.phone;
+          return <View style={s.navigationScreen}>
+            <View style={s.navigationHeader}>
+              <Pressable onPress={closeNavigation} style={s.navIconBtn}><Ionicons name="close" size={23} color={colors.ink} /></Pressable>
+              <View style={s.flex}><Text style={s.navigationTitle}>ملاحة الطلب {navigationOrder.order_number}</Text><Text style={s.navigationSub}>{navigationStarted ? 'التتبع مباشر — تحرك بأمان' : 'المسار جاهز — اضغط بدء عندما تكون مستعداً'}</Text></View>
+              <View style={[s.liveDot, navigationStarted && s.liveDotActive]} />
+            </View>
+            {navigationRoute ? <View style={s.navigationMap}><MapboxRouteMap route={navigationRoute} liveDriverLocation={liveLocation || navigationOrder.navigationLocation} height={Math.max(420, Dimensions.get('window').height - 285)} navigationMode /></View> : <View style={s.navigationEmpty}><Text style={s.text}>لا يتوفر مسار للخريطة لهذا الطلب.</Text></View>}
+            <View style={s.navigationInfo}><Text style={s.navigationDestination}>الوجهة: {navigationOrder.address || navigationOrder.customer?.address || 'موقع الزبون'}</Text><Text style={s.navigationMeta}>{navigationRoute?.totalDistanceKm || '—'} كم · {navigationRoute?.estimatedDurationMin || '—'} دقيقة تقديرية</Text></View>
+            <View style={s.navigationBottom}>
+              <Pressable onPress={() => setActionsOrderId(actionsOrderId === navigationOrder.id ? null : navigationOrder.id)} style={s.navigationActionFab}><Ionicons name={actionsOrderId === navigationOrder.id ? 'close' : 'ellipsis-horizontal'} size={22} color="#fff" /></Pressable>
+              {actionsOrderId === navigationOrder.id ? <View style={s.navigationActions}><Pressable disabled={busy} onPress={() => notifyCompany(navigationOrder.id)} style={s.navActionRow}><Ionicons name="notifications-outline" size={19} color={colors.primary} /><Text style={s.secondaryBtnText}>إشعار الشركات</Text></Pressable>{navigationPhone ? <Pressable onPress={() => openPhone(navigationPhone)} style={s.navActionRow}><Ionicons name="call-outline" size={19} color="#047857" /><Text style={s.contactText}>الاتصال بالزبون</Text></Pressable> : null}{navigationOrder.customer?.whatsapp ? <Pressable onPress={() => openWhatsApp(navigationOrder.customer.whatsapp)} style={s.navActionRow}><Ionicons name="logo-whatsapp" size={19} color="#16a34a" /><Text style={s.contactText}>فتح واتساب</Text></Pressable> : null}<Pressable onPress={() => setMessageOrderId(navigationOrder.id)} style={s.navActionRow}><Ionicons name="chatbubble-ellipses-outline" size={19} color={colors.primary} /><Text style={s.secondaryBtnText}>رسالة للشركات</Text></Pressable></View> : null}
+              <Pressable disabled={busy} onPress={runNavigationAction} style={[s.navigationStartBtn, busy && s.disabled]}><Ionicons name={navigationStarted ? 'navigate' : 'play'} size={21} color="#fff" /><Text style={s.buttonText}>{navigationAction?.[1] || 'بدء الملاحة'}</Text></Pressable>
+              {messageOrderId === navigationOrder.id ? <View style={s.navigationMessage}><TextInput value={messageText} onChangeText={setMessageText} placeholder="اكتب رسالة للشركات…" placeholderTextColor={colors.muted} multiline style={s.messageInput} /><Pressable disabled={busy || !messageText.trim()} onPress={() => sendMerchantMessage(navigationOrder.id)} style={[s.button, (busy || !messageText.trim()) && s.disabled]}><Text style={s.buttonText}>إرسال</Text></Pressable></View> : null}
+            </View>
+          </View>;
+        })() : null}
+      </Modal>
     </ScrollView>
   );
 }
@@ -308,5 +392,26 @@ const s = StyleSheet.create({
   whatsappBtn: { flexDirection: 'row-reverse', alignItems: 'center', gap: 5, backgroundColor: '#16a34a', paddingHorizontal: 10, paddingVertical: 8, borderRadius: 10 },
   whatsappText: { color: '#fff', fontWeight: '800', fontSize: 12 },
   messageBox: { marginTop: 8, padding: 10, borderRadius: 12, backgroundColor: '#f8fafc', borderWidth: 1, borderColor: colors.border },
-  messageInput: { minHeight: 70, backgroundColor: '#fff', borderWidth: 1, borderColor: colors.border, borderRadius: 10, padding: 10, textAlign: 'right', color: colors.ink }
+  messageInput: { minHeight: 70, backgroundColor: '#fff', borderWidth: 1, borderColor: colors.border, borderRadius: 10, padding: 10, textAlign: 'right', color: colors.ink },
+  actionsFab: { flexDirection: 'row-reverse', alignItems: 'center', justifyContent: 'center', gap: 7, backgroundColor: '#0f172a', paddingVertical: 11, borderRadius: 12, marginTop: 12 },
+  actionsFabText: { color: '#fff', fontWeight: '800', fontSize: 13 },
+  actionsPanel: { marginTop: 7, padding: 9, borderRadius: 13, backgroundColor: '#f8fafc', borderWidth: 1, borderColor: colors.border },
+  navigationScreen: { flex: 1, backgroundColor: colors.bg },
+  navigationHeader: { minHeight: 76, paddingHorizontal: 16, paddingTop: 14, paddingBottom: 10, flexDirection: 'row-reverse', alignItems: 'center', gap: 10, backgroundColor: '#fff', borderBottomWidth: 1, borderBottomColor: colors.border },
+  navigationTitle: { color: colors.ink, fontSize: 16, fontWeight: '900', textAlign: 'right' },
+  navigationSub: { color: colors.muted, fontSize: 12, textAlign: 'right', marginTop: 3 },
+  navIconBtn: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', backgroundColor: '#f1f5f9' },
+  liveDot: { width: 11, height: 11, borderRadius: 6, backgroundColor: '#94a3b8' },
+  liveDotActive: { backgroundColor: '#ef4444' },
+  navigationMap: { flex: 1, backgroundColor: '#dbeafe' },
+  navigationEmpty: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  navigationInfo: { paddingHorizontal: 16, paddingVertical: 10, backgroundColor: '#fff', borderTopWidth: 1, borderTopColor: colors.border },
+  navigationDestination: { color: colors.ink, fontWeight: '900', textAlign: 'right', fontSize: 13 },
+  navigationMeta: { color: colors.primaryDark, fontWeight: '800', textAlign: 'right', marginTop: 3, fontSize: 12 },
+  navigationBottom: { padding: 12, backgroundColor: '#fff', borderTopWidth: 1, borderTopColor: colors.border },
+  navigationActionFab: { position: 'absolute', right: 18, top: -25, width: 50, height: 50, borderRadius: 25, backgroundColor: '#0f172a', alignItems: 'center', justifyContent: 'center', zIndex: 20, elevation: 7 },
+  navigationActions: { marginBottom: 9, padding: 6, borderRadius: 14, backgroundColor: '#f8fafc', borderWidth: 1, borderColor: colors.border },
+  navActionRow: { flexDirection: 'row-reverse', alignItems: 'center', gap: 8, paddingVertical: 10, paddingHorizontal: 10, borderBottomWidth: 1, borderBottomColor: '#e2e8f0' },
+  navigationStartBtn: { flexDirection: 'row-reverse', alignItems: 'center', justifyContent: 'center', gap: 8, backgroundColor: '#dc2626', paddingVertical: 15, borderRadius: 14, marginTop: 5 },
+  navigationMessage: { marginTop: 8 }
 });
