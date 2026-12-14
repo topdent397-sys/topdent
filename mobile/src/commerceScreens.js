@@ -5,7 +5,7 @@ import { Ionicons } from '@expo/vector-icons';
 import api, { errorText } from './api';
 import { colors as C, shadow } from './theme';
 import { imageUrls, totalsByCurrency } from './domain.cjs';
-import { ProvinceSelect, TopBar } from './ui';
+import { TopBar } from './ui';
 import { BrandMark } from './brand';
 import { LocationPickerCard, MapboxRouteMap } from './MapboxView';
 
@@ -15,6 +15,9 @@ function Btn({ title, onPress, disabled, secondary = false }) {
 }
 function Field({ label, value, onChangeText, multiline = false, keyboardType = 'default', onSubmitEditing }) {
   return <View style={s.field}><Text style={s.label}>{label}</Text><TextInput accessibilityLabel={label} value={value} onChangeText={onChangeText} multiline={multiline} keyboardType={keyboardType} onSubmitEditing={onSubmitEditing} returnKeyType={onSubmitEditing ? 'search' : 'default'} style={[s.input, multiline && s.multiline]} /></View>;
+}
+function LocationValue({ label, value, placeholder }) {
+  return <View style={s.field}><Text style={s.label}>{label}</Text><View style={s.locationValue}><Ionicons name="checkmark-circle" size={17} color="#059669" /><Text style={s.locationValueText}>{value || placeholder}</Text></View></View>;
 }
 function Chip({ title, active, onPress }) {
   return <Pressable accessibilityRole="button" accessibilityState={{ selected: active }} onPress={onPress} style={[s.chip, active && s.active]}><Text style={s.text}>{title}</Text></Pressable>;
@@ -328,12 +331,11 @@ export function CommerceCart({ navigation }) {
         <Btn title="حساب تكلفة الشحن" onPress={() => setShippingOpen(true)} />
       ) : (
         <>
-          <ProvinceSelect value={province} onChange={(v) => { quoteGeneration.current += 1; setQuote(null); setProvince(v); }} />
           <LocationPickerCard
             title="حدد موقعك لحساب تكلفة الشحن"
-            subtitle="شارك موقعك الحالي أو حدده على الخريطة ليقوم التطبيق برسم مسار السائق وحساب المسافة الإجمالية وتكلفة الشحن."
+            subtitle="فعّل الموقع، وسيتم فتح الخريطة على موقعك الحالي ثم استخراج المحافظة والمنطقة والعنوان تلقائياً لحساب الشحن بدقة."
             value={customerLocation}
-            onChange={(loc) => { quoteGeneration.current += 1; setCustomerLocation(loc); }}
+            onChange={(loc) => { quoteGeneration.current += 1; setProvince(loc?.province || ''); setCustomerLocation(loc); }}
           />
           {quoteLoading && <Text style={s.muted}>جارٍ حساب مسار السائق والمسافة الإجمالية وتكلفة الشحن…</Text>}
           {quoteError ? <Text style={s.error}>{quoteError}</Text> : null}
@@ -352,7 +354,7 @@ export function CommerceCart({ navigation }) {
       <Btn
         title={quote ? 'متابعة وتأكيد الطلب' : 'متابعة الشراء'}
         disabled={busy || loading || items.some((i) => i.available === false)}
-        onPress={() => navigation.navigate('Checkout', { province, speed, customerLocation })}
+        onPress={() => navigation.navigate('Checkout', { province: customerLocation?.province || province, speed, customerLocation })}
       />
     </View>}
   </ScrollView>;
@@ -382,10 +384,10 @@ export function CommerceCheckout({ navigation, route }) {
         customerName: u.full_name || '',
         customerPhone: u.phone || '',
         customerWhatsapp: u.whatsapp || '',
-        province: route?.params?.province || u.province || '',
+        province: route?.params?.customerLocation?.province || route?.params?.province || '',
         deliverySpeed: route?.params?.speed || 'normal',
-        area: u.area || '',
-        address: route?.params?.customerLocation?.address || u.address || '',
+        area: route?.params?.customerLocation?.area || '',
+        address: route?.params?.customerLocation?.address || '',
         universityClinic: u.university_clinic || ''
       }));
     }).catch((e) => setQuoteError(errorText(e))).finally(() => setLoading(false));
@@ -411,7 +413,7 @@ export function CommerceCheckout({ navigation, route }) {
   const submit = async () => {
     if (sending.current) return;
     if (form.customerName.trim().length < 6 || !/^\+?\d{7,25}$/.test(form.customerPhone)) return Alert.alert('راجع البيانات', 'أدخل الاسم الكامل ورقم هاتف صالحاً.');
-    if (!form.province || form.area.trim().length < 2 || form.address.trim().length < 5) return Alert.alert('راجع البيانات', 'اختر المحافظة وأدخل المنطقة والعنوان بالتفصيل.');
+    if (!form.province || form.area.trim().length < 2 || form.address.trim().length < 5) return Alert.alert('حدد موقع التوصيل', 'يجب اختيار موقعك على الخريطة لاستخراج المحافظة والمنطقة والعنوان تلقائياً.');
     if (!customerLocation) return Alert.alert('موقع التوصيل مطلوب', 'حدد موقعك عبر GPS أو الخريطة لحساب تكلفة الشحن.');
     if (form.deliverySpeed === 'very_urgent' && !form.deliveryTimeSlot.trim()) return Alert.alert('وقت التسليم مطلوب', 'حدد الوقت المناسب للتوصيل الفوري.');
     if (form.paymentMethod === 'external_transfer' && (!form.paymentProvider.trim() || !form.paymentReference.trim())) return Alert.alert('راجع بيانات التحويل', 'أدخل مزود التحويل ورقم العملية.');
@@ -436,18 +438,23 @@ export function CommerceCheckout({ navigation, route }) {
     <Text style={s.title}>إتمام الشراء</Text><Text style={s.body}>يجمع سائق TopDent كل منتجات السلة في مسار واحد ويوصلها إلى موقعك المحدد.</Text>
     {loading && <Text style={s.muted}>جارٍ تحميل السلة وبياناتك…</Text>}
     {[['customerName', 'الاسم الكامل'], ['customerPhone', 'رقم الموبايل', 'phone-pad'], ['customerWhatsapp', 'رقم الواتساب (اختياري)', 'phone-pad']].map(([key, label, type]) => <Field key={key} label={label} value={form[key]} onChangeText={(v) => set(key, v)} keyboardType={type} />)}
-    <ProvinceSelect value={form.province} onChange={(v) => set('province', v)} />
     <LocationPickerCard
       title="موقع التوصيل (مطلوب لحساب الشحن)"
-      subtitle="شارك موقعك الحالي أو حدده على الخريطة لحساب المسافة الإجمالية للسائق وتكلفة الشحن."
+      subtitle="عند الضغط على تحديد على الخريطة سيطلب التطبيق تفعيل الموقع ويفتح الخريطة على موقعك الحالي، ثم يملأ البيانات تلقائياً."
       value={customerLocation}
       onChange={(loc) => {
         quoteGeneration.current += 1;
         setCustomerLocation(loc);
-        if (loc?.address && !form.address.trim()) set('address', loc.address);
+        setForm((current) => ({ ...current, province: loc?.province || '', area: loc?.area || '', address: loc?.address || '' }));
       }}
     />
-    {[['area', 'المنطقة'], ['address', 'العنوان التفصيلي'], ['universityClinic', 'الجامعة أو العيادة (اختياري)']].map(([key, label]) => <Field key={key} label={label} value={form[key]} onChangeText={(v) => set(key, v)} />)}
+    <View style={s.locationSummary}>
+      <Text style={s.locationSummaryTitle}>بيانات العنوان المستخرجة من الموقع</Text>
+      <LocationValue label="المحافظة" value={form.province} placeholder="ستظهر بعد تحديد الموقع" />
+      <LocationValue label="المنطقة" value={form.area} placeholder="ستظهر بعد تحديد الموقع" />
+      <LocationValue label="العنوان التفصيلي" value={form.address} placeholder="سيظهر بعد تحديد الموقع" />
+    </View>
+    <Field label="الجامعة أو العيادة (اختياري)" value={form.universityClinic} onChangeText={(v) => set('universityClinic', v)} />
     <Text style={s.section}>وقت التسليم</Text>
     <View style={s.row}>{[['normal', 'عادي'], ['urgent', 'سريع'], ['very_urgent', 'فوري']].map(([v, label]) => <Chip key={v} title={label} active={form.deliverySpeed === v} onPress={() => set('deliverySpeed', v)} />)}</View>
     {form.deliverySpeed === 'very_urgent' && <Field label="موعد التسليم المطلوب" value={form.deliveryTimeSlot} onChangeText={(v) => set('deliveryTimeSlot', v)} />}
@@ -456,7 +463,6 @@ export function CommerceCheckout({ navigation, route }) {
     {form.paymentMethod === 'external_transfer' && <><Field label="مزود التحويل" value={form.paymentProvider} onChangeText={(v) => set('paymentProvider', v)} /><Field label="رقم العملية" value={form.paymentReference} onChangeText={(v) => set('paymentReference', v)} /></>}
     <Field label="رمز الخصم (اختياري)" value={form.discountCode} onChangeText={(v) => set('discountCode', v)} />
     <Field label="ملاحظات (اختياري)" value={form.notes} onChangeText={(v) => set('notes', v)} multiline />
-    <Chip title={`${form.acceptsReturnPolicy ? '✓' : '—'} أوافق على سياسة الضمان والإرجاع والتوصيل الإلزامي`} active={form.acceptsReturnPolicy} onPress={() => set('acceptsReturnPolicy', !form.acceptsReturnPolicy)} />
     {quote?.route && (
       <View style={s.card}>
         <Text style={s.label}>مسار التوصيل المحسوب</Text>
@@ -467,6 +473,9 @@ export function CommerceCheckout({ navigation, route }) {
     )}
     {quote ? <View style={s.card}><Text style={s.detail}>قيمة المنتجات: {money(quote.subtotal)}</Text><Text style={s.detail}>الخصم: {money(quote.discountAmount)}</Text><Text style={s.detail}>تكلفة الشحن الإجمالية: {money(quote.deliveryCost)}</Text><Text style={s.bigPrice}>الإجمالي النهائي: {money(quote.total)}</Text></View> : <Text style={quoteError ? s.error : s.muted}>{quoteError || (customerLocation ? 'جارٍ حساب المسار وتكلفة الشحن…' : 'حدد موقعك أعلاه لحساب تكلفة الشحن والإجمالي.')}</Text>}
     {quoteError && <Btn title="إعادة حساب الفاتورة" secondary onPress={() => setRetry((r) => r + 1)} />}
+    <View style={s.policyBox}>
+      <Chip title={`${form.acceptsReturnPolicy ? '✓' : '—'} أوافق على سياسة الضمان والإرجاع والتوصيل الإلزامي`} active={form.acceptsReturnPolicy} onPress={() => set('acceptsReturnPolicy', !form.acceptsReturnPolicy)} />
+    </View>
     <Btn title={busy ? 'جارٍ تأكيد الطلب…' : 'تأكيد الطلب'} onPress={submit} disabled={busy || loading || !quote || !items.length} />
   </ScrollView>;
 }
@@ -500,6 +509,9 @@ const s = StyleSheet.create({
   resultsIcon: { width: 38, height: 38, borderRadius: 13, backgroundColor: '#eff6ff', alignItems: 'center', justifyContent: 'center' },
   text: { color: C.ink, textAlign: 'right' }, section: { color: C.ink, fontSize: 20, fontWeight: '800', textAlign: 'right', marginVertical: 16 },
   label: { color: C.ink, fontWeight: '700', textAlign: 'right', marginBottom: 6 }, field: { marginBottom: 12 }, input: { backgroundColor: C.card, color: C.ink, borderWidth: 1, borderColor: C.border, borderRadius: 12, padding: 13, fontSize: 15, textAlign: 'right' },
+  locationSummary: { backgroundColor: '#f8fafc', borderWidth: 1, borderColor: C.border, borderRadius: 16, padding: 13, marginBottom: 12 }, locationSummaryTitle: { color: C.primaryDark, fontWeight: '900', textAlign: 'right', marginBottom: 5 },
+  locationValue: { minHeight: 46, flexDirection: 'row-reverse', alignItems: 'center', gap: 8, backgroundColor: '#ecfdf5', borderWidth: 1, borderColor: '#a7f3d0', borderRadius: 12, paddingHorizontal: 12, paddingVertical: 10 }, locationValueText: { flex: 1, color: C.ink, textAlign: 'right', lineHeight: 21 },
+  policyBox: { marginTop: 12, marginBottom: 2, padding: 2, borderRadius: 14, borderWidth: 1, borderColor: '#bfdbfe', backgroundColor: '#eff6ff' },
   multiline: { minHeight: 100, textAlignVertical: 'top' }, flex: { flex: 1 },
   horizontal: { flexDirection: 'row-reverse', alignItems: 'center', gap: 10, paddingVertical: 10 }, row: { flexDirection: 'row-reverse', flexWrap: 'wrap', gap: 9, alignItems: 'center', marginVertical: 8 },
   companySection: { marginTop: 11, marginBottom: 2 },

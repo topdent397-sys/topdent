@@ -74,16 +74,17 @@ async function resolveLocationDetails(lat, lng, accessToken = '') {
         const feature = json?.features?.[0];
         const region = (feature?.context || []).find((item) => item.id?.startsWith('region'));
         const place = (feature?.context || []).find((item) => item.id?.startsWith('place'));
-        return { address: feature?.place_name || formatCoords({ lat, lng }), province: region?.text || place?.text || null };
+        const area = (feature?.context || []).find((item) => /^(locality|district|neighborhood|postcode)/.test(item.id || ''));
+        return { address: feature?.place_name || formatCoords({ lat, lng }), province: region?.text || place?.text || null, area: area?.text || null };
       }
     } catch {}
   }
   try {
     const places = await Location.reverseGeocodeAsync({ latitude: lat, longitude: lng });
     const first = places?.[0];
-    if (first) return { address: [first.street, first.district, first.city, first.region].filter(Boolean).join('، ') || formatCoords({ lat, lng }), province: first.region || first.city || null };
+    if (first) return { address: [first.street, first.district, first.city, first.region].filter(Boolean).join('، ') || formatCoords({ lat, lng }), province: first.region || first.city || null, area: first.district || first.subregion || first.city || null };
   } catch {}
-  return { address: formatCoords({ lat, lng }), province: null };
+  return { address: formatCoords({ lat, lng }), province: null, area: null };
 }
 
 export async function captureCurrentLocation() {
@@ -651,7 +652,7 @@ export function MapboxPickerModal({ visible, initialLocation, title = 'تحدي�
     setBusy(true);
     try {
       const details = await resolveLocationDetails(Number(selected.lat), Number(selected.lng), config?.accessToken || '');
-      onConfirm({ lat: Number(selected.lat), lng: Number(selected.lng), address: liveAddress || details.address, province: details.province || selected.province || null });
+      onConfirm({ lat: Number(selected.lat), lng: Number(selected.lng), address: liveAddress || details.address, province: details.province || selected.province || null, area: details.area || selected.area || null });
     } finally {
       setBusy(false);
     }
