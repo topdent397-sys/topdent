@@ -585,6 +585,19 @@ router.put('/drivers/:id/location', requireGlobalScope, requirePermission('drive
   res.json({ message: 'تم حفظ موقع السائق', location: data.vehicle_info.current_location });
 }));
 
+router.patch('/drivers/:id/password', requireGlobalScope, requirePermission('drivers.update'), validate({ params: idParamsSchema, body: companyManagerPasswordSchema }), asyncHandler(async (req, res) => {
+  const { data: driver, error: driverError } = await supabaseAdmin.from('driver_profiles').select('id, user_id, company_id').eq('id', req.params.id).maybeSingle();
+  if (driverError) throw driverError;
+  if (!driver) throw new AppError(404, 'السائق غير موجود', 'DRIVER_NOT_FOUND');
+  if (driver.company_id) assertCompanyScope(req.user, driver.company_id);
+  if (!driver.user_id) throw new AppError(404, 'لا يوجد حساب مرتبط بهذا السائق', 'DRIVER_ACCOUNT_NOT_FOUND');
+  const passwordHash = await bcrypt.hash(req.body.password, 12);
+  const { error: updateError } = await supabaseAdmin.from('users').update({ password: passwordHash, password_changed_at: new Date().toISOString(), updated_at: new Date().toISOString() }).eq('id', driver.user_id);
+  if (updateError) throw updateError;
+  await audit(req.user.id, 'driver_password_reset', 'driver', driver.id, { driverUserId: driver.user_id }, driver.company_id, null, { reset: true }, req.user.roles?.[0]);
+  res.json({ message: 'تم تعيين كلمة مرور جديدة للسائق' });
+}));
+
 router.delete('/drivers/:id', requireGlobalScope, requirePermission('drivers.disable'), validate({ params: idParamsSchema }), asyncHandler(async (req, res) => {
   const { data: driver, error } = await supabaseAdmin.from('driver_profiles').select('*').eq('id', req.params.id).maybeSingle();
   if (error) throw error;
