@@ -198,7 +198,9 @@ export default function DriverScreen() {
             </View>
 
             <Text style={s.text}>الزبون: {order.customer_name || order.customer?.full_name || '—'}</Text>
-            <Text style={s.text}>العنوان: {order.province} · {order.address}</Text>
+            <Text style={s.text}>المحافظة: {order.province || order.customer?.province || '—'}</Text>
+            <Text style={s.text}>المنطقة: {order.area || '—'}</Text>
+            <Text style={s.text}>العنوان التفصيلي: {order.address || order.customer?.address || '—'}</Text>
             <Text style={s.text}>الهاتف: {order.customer_phone || order.customer?.phone || '—'}</Text>
             <View style={s.contactRow}>
               {(order.customer_phone || order.customer?.phone) ? <Pressable onPress={() => openPhone(order.customer_phone || order.customer?.phone)} style={s.contactBtn}><Ionicons name="call-outline" size={17} color="#047857" /><Text style={s.contactText}>اتصال بالزبون</Text></Pressable> : null}
