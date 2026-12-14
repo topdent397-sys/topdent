@@ -859,7 +859,7 @@ export function MapboxRouteMap({ route, liveDriverLocation = null, height = 260,
   }
 
   return (
-    <View style={[s.routeBox, { height }, navigationMode && s.navigationRouteBox]}>
+      <View style={[s.routeBox, height ? { height } : null, navigationMode && s.navigationRouteBox]}>
       <WebView
         ref={webRef}
         originWhitelist={['*']}
@@ -878,11 +878,11 @@ export function MapboxRouteMap({ route, liveDriverLocation = null, height = 260,
         </Pressable>
         {navigationMode ? <Pressable onPress={() => webRef.current?.injectJavaScript('window.__followDriver && window.__followDriver(); true;')} style={s.locationPill}><Ionicons name="locate" size={16} color="#dc2626" /><Text style={s.miniPillText}>موقعي</Text></Pressable> : null}
       </View>
-      <View style={s.legendBar}>
-        <Text style={s.legendItem}>{navigationMode ? '🔴 السائق' : '🔵 السائق'}</Text>
+      {!navigationMode ? <View style={s.legendBar}>
+        <Text style={s.legendItem}>🔵 السائق</Text>
         <Text style={s.legendItem}>🟠 استلام ({route.pickupStops?.length || 0})</Text>
         <Text style={s.legendItem}>🟢 الزبون</Text>
-      </View>
+      </View> : null}
     </View>
   );
 }
@@ -1023,7 +1023,7 @@ const s = StyleSheet.create({
   unconfiguredBody: { color: C.muted, fontSize: 14, lineHeight: 22, textAlign: 'center' },
   muted: { color: C.muted, textAlign: 'center' },
   routeBox: { width: '100%', borderRadius: 16, overflow: 'hidden', borderWidth: 1, borderColor: C.border, marginVertical: 10, backgroundColor: '#e2e8f0', position: 'relative' },
-  navigationRouteBox: { marginVertical: 0, borderWidth: 0, borderRadius: 0 },
+  navigationRouteBox: { flex: 1, marginVertical: 0, borderWidth: 0, borderRadius: 0 },
   routeControls: { position: 'absolute', top: 10, right: 10, flexDirection: 'row-reverse', gap: 6, zIndex: 15 },
   miniPill: { paddingHorizontal: 10, paddingVertical: 6, borderRadius: 10, backgroundColor: 'rgba(255,255,255,0.95)', borderWidth: 1, borderColor: C.border, ...shadow, elevation: 4 },
   locationPill: { flexDirection: 'row-reverse', alignItems: 'center', gap: 4, paddingHorizontal: 10, paddingVertical: 6, borderRadius: 10, backgroundColor: 'rgba(255,255,255,0.95)', borderWidth: 1, borderColor: '#fecaca', ...shadow, elevation: 4 },

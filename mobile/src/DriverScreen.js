@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Alert, Dimensions, Linking, Modal, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Alert, Linking, Modal, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import * as Location from 'expo-location';
 import { Ionicons } from '@expo/vector-icons';
@@ -247,7 +247,6 @@ export default function DriverScreen() {
           arrived: ['deliver', 'تأكيد التسليم']
         })[order.status];
         const route = order.route || order.price_snapshot?.route || order.delivery_rate_snapshot?.route;
-        const driverMarker = liveLocation || order.driver_location || route?.driverOrigin || null;
 
         return (
           <View key={order.id} style={s.card}>
@@ -284,7 +283,7 @@ export default function DriverScreen() {
                     </View>
                   </View>
                 ))}
-                <MapboxRouteMap route={route} liveDriverLocation={driverMarker} height={240} />
+                <View style={s.routeSummary}><Ionicons name="map-outline" size={18} color={colors.primary} /><Text style={s.routeSummaryText}>المسار جاهز — اضغط «فتح الملاحة» لعرض الخريطة بملء الشاشة</Text></View>
               </View>
             ) : null}
 
@@ -318,10 +317,10 @@ export default function DriverScreen() {
             {action && (
               <Pressable
                 disabled={busy}
-                onPress={() => action[0] === 'accept' ? prepareNavigation(order) : update(order.id, action[0])}
+                onPress={() => prepareNavigation(order)}
                 style={[s.button, busy && s.disabled]}
               >
-                <Text style={s.buttonText}>{action[0] === 'accept' ? 'فتح الملاحة وبدء الطلب' : action[1]}</Text>
+                <Text style={s.buttonText}>{action[0] === 'accept' ? 'فتح الملاحة وبدء الطلب' : `فتح الملاحة — ${action[1]}`}</Text>
               </Pressable>
             )}
           </View>
@@ -341,12 +340,12 @@ export default function DriverScreen() {
               <View style={s.flex}><Text style={s.navigationTitle}>ملاحة الطلب {navigationOrder.order_number}</Text><Text style={s.navigationSub}>{navigationStarted ? 'التتبع مباشر — تحرك بأمان' : 'المسار جاهز — اضغط بدء عندما تكون مستعداً'}</Text></View>
               <View style={[s.liveDot, navigationStarted && s.liveDotActive]} />
             </View>
-            {navigationRoute ? <View style={s.navigationMap}><MapboxRouteMap route={navigationRoute} liveDriverLocation={liveLocation || navigationOrder.navigationLocation} height={Math.max(420, Dimensions.get('window').height - 285)} navigationMode /></View> : <View style={s.navigationEmpty}><Text style={s.text}>لا يتوفر مسار للخريطة لهذا الطلب.</Text></View>}
+            {navigationRoute ? <View style={s.navigationMap}><MapboxRouteMap route={navigationRoute} liveDriverLocation={liveLocation || navigationOrder.navigationLocation} navigationMode /></View> : <View style={s.navigationEmpty}><Text style={s.text}>لا يتوفر مسار للخريطة لهذا الطلب.</Text></View>}
             <View style={s.navigationInfo}><Text style={s.navigationDestination}>الوجهة: {navigationOrder.address || navigationOrder.customer?.address || 'موقع الزبون'}</Text><Text style={s.navigationMeta}>{navigationRoute?.totalDistanceKm || '—'} كم · {navigationRoute?.estimatedDurationMin || '—'} دقيقة تقديرية</Text></View>
             <View style={s.navigationBottom}>
               <Pressable onPress={() => setActionsOrderId(actionsOrderId === navigationOrder.id ? null : navigationOrder.id)} style={s.navigationActionFab}><Ionicons name={actionsOrderId === navigationOrder.id ? 'close' : 'ellipsis-horizontal'} size={22} color="#fff" /></Pressable>
               {actionsOrderId === navigationOrder.id ? <View style={s.navigationActions}><Pressable disabled={busy} onPress={() => notifyCompany(navigationOrder.id)} style={s.navActionRow}><Ionicons name="notifications-outline" size={19} color={colors.primary} /><Text style={s.secondaryBtnText}>إشعار الشركات</Text></Pressable>{navigationPhone ? <Pressable onPress={() => openPhone(navigationPhone)} style={s.navActionRow}><Ionicons name="call-outline" size={19} color="#047857" /><Text style={s.contactText}>الاتصال بالزبون</Text></Pressable> : null}{navigationOrder.customer?.whatsapp ? <Pressable onPress={() => openWhatsApp(navigationOrder.customer.whatsapp)} style={s.navActionRow}><Ionicons name="logo-whatsapp" size={19} color="#16a34a" /><Text style={s.contactText}>فتح واتساب</Text></Pressable> : null}<Pressable onPress={() => setMessageOrderId(navigationOrder.id)} style={s.navActionRow}><Ionicons name="chatbubble-ellipses-outline" size={19} color={colors.primary} /><Text style={s.secondaryBtnText}>رسالة للشركات</Text></Pressable></View> : null}
-              <Pressable disabled={busy} onPress={runNavigationAction} style={[s.navigationStartBtn, busy && s.disabled]}><Ionicons name={navigationStarted ? 'navigate' : 'play'} size={21} color="#fff" /><Text style={s.buttonText}>{navigationAction?.[1] || 'بدء الملاحة'}</Text></Pressable>
+              <Pressable disabled={busy} onPress={runNavigationAction} style={[s.navigationStartBtn, busy && s.disabled]}><Ionicons name={navigationStarted ? 'navigate' : 'play'} size={21} color="#fff" /><Text style={s.buttonText}>{navigationStarted ? (navigationAction?.[1] || 'متابعة الطلب') : 'بدء التتبع والملاحة'}</Text></Pressable>
               {messageOrderId === navigationOrder.id ? <View style={s.navigationMessage}><TextInput value={messageText} onChangeText={setMessageText} placeholder="اكتب رسالة للشركات…" placeholderTextColor={colors.muted} multiline style={s.messageInput} /><Pressable disabled={busy || !messageText.trim()} onPress={() => sendMerchantMessage(navigationOrder.id)} style={[s.button, (busy || !messageText.trim()) && s.disabled]}><Text style={s.buttonText}>إرسال</Text></Pressable></View> : null}
             </View>
           </View>;
@@ -376,6 +375,8 @@ const s = StyleSheet.create({
   text: { color: colors.ink, textAlign: 'right', lineHeight: 24 },
   routeBlock: { marginTop: 10, paddingTop: 10, borderTopWidth: 1, borderTopColor: colors.border },
   routeMeta: { color: colors.primaryDark, fontWeight: '800', fontSize: 13, textAlign: 'right', marginBottom: 8 },
+  routeSummary: { flexDirection: 'row-reverse', alignItems: 'center', gap: 7, padding: 12, borderRadius: 12, backgroundColor: '#eff6ff', borderWidth: 1, borderColor: '#bfdbfe' },
+  routeSummaryText: { flex: 1, color: colors.primaryDark, fontSize: 12, fontWeight: '800', textAlign: 'right' },
   stopRow: { backgroundColor: '#f8fafc', borderRadius: 12, padding: 10, marginBottom: 6, borderWidth: 1, borderColor: colors.border },
   stopTitle: { color: colors.ink, fontWeight: '800', fontSize: 13, textAlign: 'right' },
   stopSub: { color: colors.muted, fontSize: 12, textAlign: 'right', marginTop: 2 },
