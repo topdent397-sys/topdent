@@ -47,6 +47,27 @@ jobs:
         run: npm ci
       - name: Generate native Android project
         run: CI=1 npx expo prebuild --platform android --no-install
+      - name: Configure Maven Central mirror for Gradle plugins
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+
+          path = Path('android/settings.gradle')
+          text = path.read_text()
+          marker = 'pluginManagement {\n'
+          if text.count(marker) != 1:
+              raise SystemExit('Could not locate the expected pluginManagement block')
+          block = [
+              '  repositories {',
+              '    maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2/") }',
+              '    google()',
+              '    gradlePluginPortal()',
+              '  }',
+          ]
+          insertion = '\n'.join(block) + '\n'
+          path.write_text(text.replace(marker, marker + insertion, 1))
+          PY
+          sed -n '1,14p' android/settings.gradle
       - name: Configure Gradle memory for GitHub runner
         run: |
           python3 - <<'PY'
