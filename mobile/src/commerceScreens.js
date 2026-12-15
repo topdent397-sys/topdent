@@ -125,26 +125,43 @@ export function ProductCard({ product, onPress, catalog = false }) {
       testID={`product-${product.id}`}
       accessibilityLabel={product.name}
       onPress={onPress}
-      scaleTo={0.97}
+      scaleTo={0.975}
       style={[s.productCard, catalog && s.catalogProductCard]}
     >
-      <View style={s.makerRow}>
-        {product.manufacturer_logo_url ? <Image source={{ uri: product.manufacturer_logo_url }} style={s.makerLogo} /> : <Ionicons name="ribbon-outline" size={14} color={C.primary} />}
-        <Text numberOfLines={1} style={s.maker}>{product.manufacturer || 'TopDent'}</Text>
+      <View style={[s.square, catalog && s.catalogSquare]}>
+        {image ? (
+          <Image source={{ uri: image }} style={s.productImage} resizeMode="cover" />
+        ) : (
+          <BrandMark size={48} light />
+        )}
         <View style={[s.condBadge, isUsed ? s.condUsed : s.condNew]}>
-          <Text style={[s.condText, isUsed ? s.condUsedText : s.condNewText]}>{isUsed ? 'مستعمل' : 'جديد'}</Text>
+          <Text style={[s.condText, isUsed ? s.condUsedText : s.condNewText]}>
+            {isUsed ? 'مستعمل' : 'جديد'}
+          </Text>
         </View>
       </View>
-      <View style={[s.square, catalog && s.catalogSquare]}>
-        {image ? <Image source={{ uri: image }} style={s.productImage} /> : <BrandMark size={52} light />}
-      </View>
-      <Text numberOfLines={2} style={[s.productName, catalog && s.catalogProductName]}>{product.name}</Text>
-      <Text style={[s.price, catalog && s.catalogProductPrice]}>{money(product.price, product.currency)}</Text>
-      <View style={s.stockRow}>
-        <View style={[s.stockDot, { backgroundColor: inStock ? '#10b981' : '#ef4444' }]} />
-        <Text style={[s.muted, catalog && s.catalogProductStock]}>
-          {inStock ? `${product.stock_quantity} قطعة متوفرة` : 'نفد المخزون'}
+
+      <View style={s.productBody}>
+        {!!product.manufacturer && (
+          <View style={s.makerRow}>
+            {product.manufacturer_logo_url ? (
+              <Image source={{ uri: product.manufacturer_logo_url }} style={s.makerLogo} />
+            ) : null}
+            <Text numberOfLines={1} style={s.maker}>{product.manufacturer}</Text>
+          </View>
+        )}
+        <Text numberOfLines={2} style={[s.productName, catalog && s.catalogProductName]}>
+          {product.name}
         </Text>
+        <Text numberOfLines={1} style={[s.price, catalog && s.catalogProductPrice]}>
+          {money(product.price, product.currency)}
+        </Text>
+        <View style={s.stockRow}>
+          <View style={[s.stockDot, { backgroundColor: inStock ? '#10b981' : '#ef4444' }]} />
+          <Text numberOfLines={1} style={[s.muted, catalog && s.catalogProductStock]}>
+            {inStock ? `متوفر (${product.stock_quantity})` : 'نفد المخزون'}
+          </Text>
+        </View>
       </View>
     </ScalePressable>
   );
@@ -392,7 +409,7 @@ export function CommerceProducts({ navigation, route }) {
 
         {loading && !products.length ? (
           <View style={[s.grid, s.catalogGrid]}>
-            {[0, 1, 2, 3].map((k) => <SkeletonBox key={k} height={210} radius={18} style={{ width: '48%' }} />)}
+            {[0, 1, 2, 3].map((k) => <SkeletonBox key={k} height={220} radius={16} style={{ width: '48.2%' }} />)}
           </View>
         ) : (
           <View style={[s.grid, s.catalogGrid]}>
@@ -1170,29 +1187,53 @@ const s = StyleSheet.create({
   active: { borderColor: C.primary, backgroundColor: C.primarySoft },
   chipText: { color: C.inkSoft, fontWeight: '700', fontSize: 13 },
   chipTextActive: { color: C.primaryDark, fontWeight: '900' },
-  grid: { flexDirection: 'row-reverse', flexWrap: 'wrap', gap: 12, marginVertical: 10 },
-  productCard: { width: '48%', flexGrow: 1, maxWidth: '49%', backgroundColor: C.card, borderRadius: 20, padding: 11, borderWidth: 1, borderColor: '#edf2f7', marginBottom: 2, ...shadow },
+  grid: { flexDirection: 'row-reverse', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: 12, marginVertical: 10 },
+  productCard: {
+    width: '48.2%',
+    backgroundColor: C.card,
+    borderRadius: 16,
+    overflow: 'hidden',
+    borderWidth: 1,
+    borderColor: '#e8edf5',
+    ...shadow,
+  },
   catalogGrid: { marginTop: 8 },
-  catalogProductCard: { borderRadius: 20, padding: 11 },
-  makerRow: { flexDirection: 'row-reverse', alignItems: 'center', gap: 4, marginBottom: 7 },
-  maker: { color: C.muted, fontSize: 10.5, fontWeight: '700', flex: 1, textAlign: 'right' },
-  makerLogo: { width: 18, height: 18, resizeMode: 'contain' },
-  condBadge: { paddingHorizontal: 7, paddingVertical: 2, borderRadius: 99 },
-  condNew: { backgroundColor: '#ecfdf5' },
-  condUsed: { backgroundColor: '#fffbeb' },
-  condText: { fontSize: 10, fontWeight: '900' },
+  catalogProductCard: { borderRadius: 16 },
+  square: {
+    width: '100%',
+    aspectRatio: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    backgroundColor: '#f3f6fb',
+    position: 'relative',
+    overflow: 'hidden',
+  },
+  catalogSquare: {},
+  productImage: { width: '100%', height: '100%' },
+  condBadge: {
+    position: 'absolute',
+    top: 8,
+    right: 8,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 8,
+  },
+  condNew: { backgroundColor: 'rgba(236, 253, 245, 0.94)' },
+  condUsed: { backgroundColor: 'rgba(255, 251, 235, 0.94)' },
+  condText: { fontSize: 10, fontWeight: '800' },
   condNewText: { color: '#047857' },
   condUsedText: { color: '#b45309' },
-  square: { width: '100%', aspectRatio: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: '#f4f7fb', borderRadius: 14, overflow: 'hidden' },
-  catalogSquare: { borderRadius: 14 },
-  productImage: { width: '100%', height: '100%', resizeMode: 'contain' },
-  productName: { color: C.ink, fontSize: 14, lineHeight: 20, fontWeight: '800', textAlign: 'right', marginTop: 9, minHeight: 40 },
-  catalogProductName: { fontSize: 13.5, lineHeight: 20 },
-  price: { color: C.primaryDark, fontSize: 15.5, fontWeight: '900', textAlign: 'right', marginVertical: 6 },
+  productBody: { padding: 10 },
+  makerRow: { flexDirection: 'row-reverse', alignItems: 'center', gap: 4, marginBottom: 4 },
+  maker: { color: C.muted, fontSize: 11, fontWeight: '600', flex: 1, textAlign: 'right' },
+  makerLogo: { width: 15, height: 15, resizeMode: 'contain' },
+  productName: { color: C.ink, fontSize: 13.5, lineHeight: 19, fontWeight: '700', textAlign: 'right', minHeight: 38 },
+  catalogProductName: { fontSize: 13.5, lineHeight: 19 },
+  price: { color: C.primaryDark, fontSize: 15, fontWeight: '900', textAlign: 'right', marginTop: 6, marginBottom: 5 },
   catalogProductPrice: { fontSize: 15 },
   stockRow: { flexDirection: 'row-reverse', alignItems: 'center', gap: 5 },
-  stockDot: { width: 7, height: 7, borderRadius: 4 },
-  muted: { color: C.muted, textAlign: 'right', fontSize: 11.5, lineHeight: 18 },
+  stockDot: { width: 6, height: 6, borderRadius: 3 },
+  muted: { color: C.muted, textAlign: 'right', fontSize: 11, lineHeight: 16 },
   catalogProductStock: { fontSize: 11 },
   card: { backgroundColor: C.card, borderWidth: 1, borderColor: '#edf2f7', borderRadius: 20, padding: 16, marginVertical: 7, ...shadow },
   summaryCard: { backgroundColor: C.card, borderWidth: 1.5, borderColor: C.primaryBorder, borderRadius: 22, padding: 18, marginVertical: 10, ...shadow },

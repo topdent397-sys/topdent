@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, Image, I18nManager, Linking, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, Image, I18nManager, Linking, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { NavigationContainer, useFocusEffect } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
@@ -35,6 +35,7 @@ function roleLabelFor(user) {
 }
 
 function Home({ navigation, user }) {
+  const { width: windowWidth } = useWindowDimensions();
   const [products, setProducts] = useState([]);
   const [companies, setCompanies] = useState([]);
   const [banners, setBanners] = useState([]);
@@ -42,12 +43,13 @@ function Home({ navigation, user }) {
   const [bannerWidth, setBannerWidth] = useState(0);
   const [bannerDragging, setBannerDragging] = useState(false);
   const bannerScrollRef = useRef(null);
-  const bannerWidthRef = useRef(0);
   const bannerIndexRef = useRef(0);
   const companyFilterKey = useRef(0);
   const [refreshing, setRefreshing] = useState(false);
   const [initialLoading, setInitialLoading] = useState(true);
   const [error, setError] = useState('');
+
+  const slideWidth = bannerWidth > 0 ? bannerWidth : Math.max(260, windowWidth - 32);
 
   const load = useCallback(async () => {
     setRefreshing(true);
@@ -59,7 +61,7 @@ function Home({ navigation, user }) {
         api.get('/catalog/companies').catch(() => ({ companies: [] })),
       ]);
       setProducts(p.products || []);
-      setBanners(b.banners || []);
+      setBanners((b.banners || []).filter((item) => item && item.image_url));
       setIndex(0);
       bannerIndexRef.current = 0;
       setCompanies((c.companies || []).filter((company) => !company.is_personal_seller));
@@ -73,57 +75,49 @@ function Home({ navigation, user }) {
 
   useFocusEffect(useCallback(() => { load(); }, [load]));
 
-  const scrollBannerTo = useCallback((rawIndex, logicalIndex, animated = true) => {
-    bannerIndexRef.current = logicalIndex;
-    setIndex(logicalIndex);
-    bannerScrollRef.current?.scrollTo({ x: rawIndex * bannerWidthRef.current, animated });
-  }, []);
+  const scrollBannerTo = useCallback((nextIndex, animated = true) => {
+    if (!banners.length || !slideWidth) return;
+    const clamped = Math.max(0, Math.min(banners.length - 1, nextIndex));
+    bannerIndexRef.current = clamped;
+    setIndex(clamped);
+    bannerScrollRef.current?.scrollTo({ x: clamped * slideWidth, animated });
+  }, [banners.length, slideWidth]);
 
   const handleBannerSettled = (event) => {
-    const width = bannerWidthRef.current;
-    if (!width || !banners.length) return;
-    const maxIndex = banners.length > 1 ? banners.length + 1 : banners.length - 1;
-    const rawIndex = Math.max(0, Math.min(maxIndex, Math.round(event.nativeEvent.contentOffset.x / width)));
-    let logicalIndex = rawIndex;
-    let snapIndex = rawIndex;
-    if (banners.length > 1) {
-      if (rawIndex === 0) { logicalIndex = banners.length - 1; snapIndex = banners.length; }
-      else if (rawIndex === banners.length + 1) { logicalIndex = 0; snapIndex = 1; }
-      else logicalIndex = rawIndex - 1;
+    if (!slideWidth || !banners.length) {
+      setBannerDragging(false);
+      return;
     }
-    bannerIndexRef.current = logicalIndex;
-    setIndex(logicalIndex);
+    const raw = Math.round(event.nativeEvent.contentOffset.x / slideWidth);
+    const clamped = Math.max(0, Math.min(banners.length - 1, raw));
+    bannerIndexRef.current = clamped;
+    setIndex(clamped);
     setBannerDragging(false);
-    if (snapIndex !== rawIndex) {
-      requestAnimationFrame(() => bannerScrollRef.current?.scrollTo({ x: snapIndex * width, animated: false }));
-    }
   };
 
   const handleBannerLayout = (event) => {
-    const width = event.nativeEvent.layout.width;
-    bannerWidthRef.current = width;
-    setBannerWidth((current) => (current === width ? current : width));
+    const measured = Math.round(event.nativeEvent.layout.width);
+    if (measured > 0 && measured !== bannerWidth) {
+      setBannerWidth(measured);
+    }
   };
 
   useEffect(() => {
-    if (!banners.length || !bannerWidth) return;
-    const logicalIndex = Math.min(bannerIndexRef.current, banners.length - 1);
-    const rawIndex = banners.length > 1 ? logicalIndex + 1 : logicalIndex;
-    bannerIndexRef.current = logicalIndex;
-    setIndex(logicalIndex);
-    bannerScrollRef.current?.scrollTo({ x: rawIndex * bannerWidth, animated: false });
-  }, [banners, bannerWidth]);
+    if (!banners.length || !slideWidth) return;
+    const clamped = Math.min(bannerIndexRef.current, banners.length - 1);
+    bannerIndexRef.current = clamped;
+    setIndex(clamped);
+    bannerScrollRef.current?.scrollTo({ x: clamped * slideWidth, animated: false });
+  }, [banners.length, slideWidth]);
 
   useEffect(() => {
-    if (banners.length < 2 || !bannerWidth || bannerDragging) return undefined;
-    const timer = setTimeout(() => {
-      const current = bannerIndexRef.current;
-      const next = (current + 1) % banners.length;
-      const rawIndex = next === 0 ? banners.length + 1 : next + 1;
-      scrollBannerTo(rawIndex, next, true);
-    }, 6000);
-    return () => clearTimeout(timer);
-  }, [banners.length, bannerWidth, bannerDragging, index, scrollBannerTo]);
+    if (banners.length < 2 || !slideWidth || bannerDragging) return undefined;
+    const timer = setInterval(() => {
+      const next = (bannerIndexRef.current + 1) % banners.length;
+      scrollBannerTo(next, true);
+    }, 4500);
+    return () => clearInterval(timer);
+  }, [banners.length, slideWidth, bannerDragging, scrollBannerTo]);
 
   const openBanner = async (banner) => {
     if (banner.product_id) return navigation.navigate('Product', { id: banner.product_id });
@@ -141,7 +135,6 @@ function Home({ navigation, user }) {
   };
 
   const access = accessFor(user);
-  const displayBanners = banners.length > 1 ? [banners[banners.length - 1], ...banners, banners[0]] : banners;
 
   const quickActions = [
     ...(!access.driver ? [['Sell', 'اعرض منتجك', 'add-circle-outline', '#eff6ff', colors.primary]] : []),
@@ -159,42 +152,35 @@ function Home({ navigation, user }) {
     >
       <TopBar navigation={navigation} roleLabel={roleLabelFor(user)} />
 
-      {/* Personalized Hero Card */}
-      <FadeInView style={s.heroCard}>
-        <View style={s.heroTop}>
-          <View style={s.heroPill}>
-            <Ionicons name="sparkles" size={13} color="#fff" />
-            <Text style={s.heroPillText}>منصة أدوات طب الأسنان</Text>
+      {/* Clean Search Bar */}
+      <ScalePressable scaleTo={0.985} onPress={() => navigation.navigate('Products')} style={s.homeSearchBar}>
+        <Ionicons name="search-outline" size={19} color={colors.muted} />
+        <Text style={s.homeSearchPlaceholder}>ابحث عن أدوات ومعدات طب الأسنان…</Text>
+      </ScalePressable>
+
+      {/* Compact Role Bar for Signed-In Users */}
+      {user ? (
+        <View style={s.memberStrip}>
+          <View style={{ flex: 1 }}>
+            <Text numberOfLines={1} style={s.memberGreeting}>
+              مرحباً {String(user.fullName || user.full_name || '').split(' ')[0] || 'بك'}
+            </Text>
+            <Text numberOfLines={1} style={s.memberSub}>
+              {access.driver ? 'تابع مهام التوصيل المسندة إليك' : access.company ? 'أدِر منتجات شركتك والطلبات الواردة' : 'تابع طلباتك وعروضك المفضلة'}
+            </Text>
           </View>
-          {user ? (
-            <ScalePressable onPress={() => navigation.navigate('Dashboard')} style={s.heroRoleBtn}>
-              <Ionicons
-                name={access.driver ? 'navigate-outline' : access.company ? 'briefcase-outline' : 'receipt-outline'}
-                size={15}
-                color={colors.primaryDark}
-              />
-              <Text style={s.heroRoleBtnText}>
-                {access.driver ? 'مهام التوصيل' : access.company ? 'لوحة الشركة' : 'طلباتي'}
-              </Text>
-            </ScalePressable>
-          ) : (
-            <ScalePressable onPress={() => navigation.navigate('Auth')} style={s.heroRoleBtn}>
-              <Ionicons name="log-in-outline" size={15} color={colors.primaryDark} />
-              <Text style={s.heroRoleBtnText}>دخول</Text>
-            </ScalePressable>
-          )}
+          <ScalePressable onPress={() => navigation.navigate('Dashboard')} style={s.memberActionBtn}>
+            <Ionicons
+              name={access.driver ? 'navigate-outline' : access.company ? 'briefcase-outline' : 'receipt-outline'}
+              size={15}
+              color="#fff"
+            />
+            <Text style={s.memberActionText}>
+              {access.driver ? 'مهام التوصيل' : access.company ? 'لوحة الشركة' : 'طلباتي'}
+            </Text>
+          </ScalePressable>
         </View>
-        <Text style={s.heroTitle}>
-          {user ? `مرحباً ${String(user.fullName || user.full_name || '').split(' ')[0] || 'بك'}` : 'كل ما تحتاجه لطب الأسنان'}
-        </Text>
-        <Text style={s.heroSub}>
-          {access.driver
-            ? 'تابع مهام التوصيل المسندة إليك والمسارات المباشرة بكل سلاسة.'
-            : access.company
-              ? 'أدِر منتجات شركتك والطلبات الواردة وتحديثات التجهيز من مكان واحد.'
-              : 'أدوات جديدة ومستعملة معتمدة مع توصيل مباشر إلى عيادتك أو جامعتك.'}
-        </Text>
-      </FadeInView>
+      ) : null}
 
       {error ? (
         <ScalePressable onPress={load} style={s.errorCard}>
@@ -203,74 +189,83 @@ function Home({ navigation, user }) {
         </ScalePressable>
       ) : null}
 
-      {/* Banner Carousel */}
+      {/* Banner Carousel — Auto-sliding + Manual Swipe Left/Right */}
       {!!banners.length && (
-        <FadeInView delay={70} style={s.bannerViewport} onLayout={handleBannerLayout}>
+        <View style={s.bannerViewport} onLayout={handleBannerLayout}>
           <ScrollView
             ref={bannerScrollRef}
-            style={{ direction: 'ltr' }}
+            style={s.bannerScroll}
             horizontal
             pagingEnabled
+            nestedScrollEnabled
+            directionalLockEnabled
+            decelerationRate="fast"
             bounces={false}
             showsHorizontalScrollIndicator={false}
             onScrollBeginDrag={() => setBannerDragging(true)}
             onScrollEndDrag={handleBannerSettled}
             onMomentumScrollEnd={handleBannerSettled}
           >
-            {displayBanners.map((banner, rawIndex) => {
-              const logicalIndex = banners.length > 1 ? (rawIndex === 0 ? banners.length - 1 : rawIndex === banners.length + 1 ? 0 : rawIndex - 1) : rawIndex;
-              const isRealSlide = banners.length < 2 || (rawIndex > 0 && rawIndex <= banners.length);
-              return (
-                <Pressable
-                  key={`${banner.id || 'banner'}-${rawIndex}`}
-                  testID={isRealSlide && logicalIndex === index ? 'home-banner' : undefined}
-                  accessibilityRole="button"
-                  accessibilityLabel={banner.title || 'عروض TopDent'}
-                  onPress={() => openBanner(banner)}
-                  style={[s.bannerSlide, { width: bannerWidth || '100%' }]}
-                >
-                  <Image source={{ uri: banner.image_url }} style={s.bannerImage} />
+            {banners.map((banner, i) => (
+              <Pressable
+                key={banner.id || `banner-${i}`}
+                testID={i === index ? 'home-banner' : undefined}
+                accessibilityRole="button"
+                accessibilityLabel={banner.title || 'عروض TopDent'}
+                onPress={() => openBanner(banner)}
+                style={[s.bannerSlide, { width: slideWidth }]}
+              >
+                <Image
+                  source={{ uri: banner.image_url }}
+                  style={s.bannerImage}
+                  resizeMode="cover"
+                />
+                {!!banner.title && (
                   <View style={s.caption}>
-                    <Text numberOfLines={1} style={s.captionText}>{banner.title || 'عروض TopDent'}</Text>
-                    <Text style={s.captionSub}>اضغط لاستكشاف التفاصيل ←</Text>
+                    <Text numberOfLines={1} style={s.captionText}>{banner.title}</Text>
                   </View>
-                </Pressable>
-              );
-            })}
+                )}
+              </Pressable>
+            ))}
           </ScrollView>
           {banners.length > 1 && (
-            <View pointerEvents="none" style={s.bannerDots}>
-              {banners.map((banner, i) => (
-                <View key={banner.id || i} style={[s.dot, index === i && s.activeDot]} />
-              ))}
+            <View style={s.bannerDotsWrap}>
+              <View style={s.bannerDots}>
+                {banners.map((banner, i) => (
+                  <Pressable
+                    key={banner.id || i}
+                    hitSlop={6}
+                    onPress={() => scrollBannerTo(i, true)}
+                    style={[s.dot, index === i && s.activeDot]}
+                  />
+                ))}
+              </View>
             </View>
           )}
-        </FadeInView>
+        </View>
       )}
 
       {/* Quick Actions */}
-      <FadeInView delay={110} style={s.quick}>
+      <View style={s.quick}>
         {quickActions.map(([screen, label, icon, bg, tint]) => (
           <ScalePressable key={screen} onPress={() => navigation.navigate(screen)} style={s.quickItem}>
             <View style={[s.quickIconWrap, { backgroundColor: bg }]}>
-              <Ionicons name={icon} size={22} color={tint} />
+              <Ionicons name={icon} size={21} color={tint} />
             </View>
             <Text numberOfLines={1} style={s.quickLabel}>{label}</Text>
           </ScalePressable>
         ))}
-      </FadeInView>
+      </View>
 
       {/* Companies Strip */}
-      <FadeInView delay={150}>
-        <CompanyStrip
-          companies={companies}
-          title="تسوّق حسب الشركة"
-          onSelect={(company) => navigation.navigate('Products', { merchantId: company.id, companyFilterKey: ++companyFilterKey.current })}
-        />
-      </FadeInView>
+      <CompanyStrip
+        companies={companies}
+        title="تسوّق حسب الشركة"
+        onSelect={(company) => navigation.navigate('Products', { merchantId: company.id, companyFilterKey: ++companyFilterKey.current })}
+      />
 
-      {/* Featured Products */}
-      <FadeInView delay={180}>
+      {/* Featured Products — Clean 2-Column Grid */}
+      <View>
         <View style={s.sectionRow}>
           <Text style={s.section}>منتجات مختارة لك</Text>
           <Pressable onPress={() => navigation.navigate('Products')}>
@@ -279,7 +274,7 @@ function Home({ navigation, user }) {
         </View>
         {initialLoading ? (
           <View style={s.grid}>
-            {[0, 1, 2, 3].map((k) => <SkeletonBox key={k} height={210} radius={18} style={{ width: '48%' }} />)}
+            {[0, 1, 2, 3].map((k) => <SkeletonBox key={k} height={220} radius={16} style={{ width: '48.2%' }} />)}
           </View>
         ) : (
           <View style={s.grid}>
@@ -291,7 +286,7 @@ function Home({ navigation, user }) {
         {!refreshing && !initialLoading && !products.length && !error && (
           <Text style={s.emptyText}>لا توجد منتجات حالياً.</Text>
         )}
-      </FadeInView>
+      </View>
     </ScrollView>
   );
 }
@@ -541,39 +536,46 @@ export default function App() {
 const s = StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.bg, paddingTop: Platform.OS === 'web' ? 67 : 0, paddingBottom: Platform.OS === 'web' ? 34 : 0 },
   screen: { flex: 1, backgroundColor: colors.bg },
-  content: { padding: 18, paddingBottom: 32 },
+  content: { paddingHorizontal: 16, paddingTop: 14, paddingBottom: 32 },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.bg, padding: 24 },
   splashTitle: { fontSize: 28, fontWeight: '900', color: colors.ink, marginTop: 14 },
-  heroCard: {
-    backgroundColor: colors.primaryDark,
-    borderRadius: 24,
-    padding: 18,
+  homeSearchBar: {
+    flexDirection: 'row-reverse',
+    alignItems: 'center',
+    gap: 10,
+    backgroundColor: colors.card,
+    borderWidth: 1,
+    borderColor: '#e2e8f0',
+    borderRadius: 14,
+    paddingHorizontal: 14,
+    height: 46,
     marginBottom: 14,
-    ...softShadow,
   },
-  heroTop: { flexDirection: 'row-reverse', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 },
-  heroPill: {
+  homeSearchPlaceholder: { flex: 1, color: '#94a3b8', fontSize: 13.5, fontWeight: '600', textAlign: 'right' },
+  memberStrip: {
+    flexDirection: 'row-reverse',
+    alignItems: 'center',
+    gap: 10,
+    backgroundColor: colors.card,
+    borderWidth: 1,
+    borderColor: '#e5ebf3',
+    borderRadius: 16,
+    paddingHorizontal: 14,
+    paddingVertical: 11,
+    marginBottom: 14,
+  },
+  memberGreeting: { color: colors.ink, fontSize: 15, fontWeight: '900', textAlign: 'right' },
+  memberSub: { color: colors.muted, fontSize: 12, textAlign: 'right', marginTop: 2 },
+  memberActionBtn: {
     flexDirection: 'row-reverse',
     alignItems: 'center',
     gap: 5,
-    backgroundColor: 'rgba(255,255,255,0.16)',
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 99,
-  },
-  heroPillText: { color: '#fff', fontSize: 11, fontWeight: '800' },
-  heroRoleBtn: {
-    flexDirection: 'row-reverse',
-    alignItems: 'center',
-    gap: 5,
-    backgroundColor: '#fff',
+    backgroundColor: colors.primary,
     paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 99,
+    paddingVertical: 8,
+    borderRadius: 11,
   },
-  heroRoleBtnText: { color: colors.primaryDark, fontSize: 12, fontWeight: '900' },
-  heroTitle: { color: '#fff', fontSize: 23, fontWeight: '900', textAlign: 'right' },
-  heroSub: { color: '#dbeafe', fontSize: 13, lineHeight: 21, textAlign: 'right', marginTop: 6 },
+  memberActionText: { color: '#fff', fontSize: 12, fontWeight: '800' },
   errorCard: {
     flexDirection: 'row-reverse',
     alignItems: 'center',
@@ -584,34 +586,68 @@ const s = StyleSheet.create({
     marginBottom: 12,
   },
   errorText: { flex: 1, color: colors.danger, fontSize: 13, fontWeight: '700', textAlign: 'right' },
-  bannerViewport: { height: 186, borderRadius: 22, overflow: 'hidden', marginBottom: 14, position: 'relative', ...shadow },
-  bannerSlide: { height: '100%', overflow: 'hidden' },
+  bannerViewport: {
+    height: 178,
+    borderRadius: 16,
+    overflow: 'hidden',
+    marginBottom: 14,
+    position: 'relative',
+    backgroundColor: '#f1f5f9',
+    borderWidth: 1,
+    borderColor: '#e5ebf3',
+  },
+  bannerScroll: { flex: 1, direction: 'ltr' },
+  bannerSlide: { height: 178, overflow: 'hidden', position: 'relative' },
   bannerImage: { width: '100%', height: '100%' },
-  caption: { position: 'absolute', bottom: 0, left: 0, right: 0, backgroundColor: 'rgba(15,23,42,0.58)', padding: 14 },
-  captionText: { color: '#fff', textAlign: 'right', fontWeight: '900', fontSize: 16 },
-  captionSub: { color: '#dbeafe', textAlign: 'right', fontSize: 11, fontWeight: '700', marginTop: 3 },
-  bannerDots: { position: 'absolute', top: 12, left: 12, flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 9, paddingVertical: 6, borderRadius: 99, backgroundColor: 'rgba(15,23,42,0.42)' },
-  dot: { width: 6, height: 6, borderRadius: 4, backgroundColor: 'rgba(255,255,255,0.55)' },
-  activeDot: { backgroundColor: '#fff', width: 18 },
+  caption: {
+    position: 'absolute',
+    bottom: 0,
+    left: 0,
+    right: 0,
+    backgroundColor: 'rgba(15, 23, 42, 0.54)',
+    paddingHorizontal: 14,
+    paddingTop: 10,
+    paddingBottom: 24,
+  },
+  captionText: { color: '#fff', textAlign: 'right', fontWeight: '800', fontSize: 14.5 },
+  bannerDotsWrap: {
+    position: 'absolute',
+    bottom: 8,
+    left: 0,
+    right: 0,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  bannerDots: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: 99,
+    backgroundColor: 'rgba(15, 23, 42, 0.42)',
+  },
+  dot: { width: 6, height: 6, borderRadius: 3, backgroundColor: 'rgba(255,255,255,0.5)' },
+  activeDot: { backgroundColor: '#fff', width: 16 },
   quick: { flexDirection: 'row-reverse', gap: 8, marginBottom: 8 },
   quickItem: {
     flex: 1,
     backgroundColor: colors.card,
-    borderRadius: 18,
-    paddingVertical: 12,
-    paddingHorizontal: 6,
+    borderRadius: 15,
+    paddingVertical: 11,
+    paddingHorizontal: 4,
     alignItems: 'center',
-    gap: 8,
+    gap: 7,
     borderWidth: 1,
-    borderColor: '#edf2f7',
+    borderColor: '#e8edf5',
     ...shadow,
   },
-  quickIconWrap: { width: 42, height: 42, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
-  quickLabel: { color: colors.ink, fontSize: 11.5, fontWeight: '800', textAlign: 'center' },
-  sectionRow: { flexDirection: 'row-reverse', alignItems: 'center', justifyContent: 'space-between', marginTop: 18, marginBottom: 10 },
-  section: { color: colors.ink, textAlign: 'right', fontSize: 19, fontWeight: '900' },
+  quickIconWrap: { width: 40, height: 40, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
+  quickLabel: { color: colors.ink, fontSize: 11.5, fontWeight: '700', textAlign: 'center' },
+  sectionRow: { flexDirection: 'row-reverse', alignItems: 'center', justifyContent: 'space-between', marginTop: 16, marginBottom: 10 },
+  section: { color: colors.ink, textAlign: 'right', fontSize: 18, fontWeight: '900' },
   sectionLink: { color: colors.primary, fontSize: 13, fontWeight: '800' },
-  grid: { flexDirection: 'row-reverse', flexWrap: 'wrap', gap: 12 },
+  grid: { flexDirection: 'row-reverse', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: 12 },
   emptyText: { color: colors.muted, textAlign: 'center', paddingVertical: 24 },
   profileHero: {
     flexDirection: 'row-reverse',
@@ -695,11 +731,12 @@ const s = StyleSheet.create({
     justifyContent: 'center',
     gap: 8,
     backgroundColor: colors.primary,
-    borderRadius: 16,
-    paddingVertical: 15,
+    borderRadius: 14,
+    paddingVertical: 14,
+    paddingHorizontal: 18,
     ...softShadow,
   },
-  guestPrimaryBtnText: { color: '#fff', fontSize: 15, fontWeight: '900' },
+  guestPrimaryBtnText: { color: '#fff', fontSize: 15, fontWeight: '800' },
   guestSecondaryBtn: {
     width: '100%',
     flexDirection: 'row-reverse',
@@ -709,9 +746,10 @@ const s = StyleSheet.create({
     backgroundColor: colors.primarySoft,
     borderWidth: 1,
     borderColor: colors.primaryBorder,
-    borderRadius: 16,
+    borderRadius: 14,
     paddingVertical: 14,
+    paddingHorizontal: 18,
     marginTop: 10,
   },
-  guestSecondaryBtnText: { color: colors.primaryDark, fontSize: 14, fontWeight: '900' },
+  guestSecondaryBtnText: { color: colors.primaryDark, fontSize: 14, fontWeight: '800' },
 });

@@ -138,18 +138,12 @@ function CheckRow({ value, onChange, children }) {
   );
 }
 
-function Header({ title, subtitle, badge }) {
+function Header({ title, subtitle }) {
   return (
     <FadeInView style={s.header}>
-      <View style={s.logoRing}>
-        <BrandMark size={64} />
+      <View style={s.logoWrap}>
+        <BrandMark size={54} />
       </View>
-      {badge ? (
-        <View style={s.badgePill}>
-          <Ionicons name="sparkles" size={13} color={C.primary} />
-          <Text style={s.badgeText}>{badge}</Text>
-        </View>
-      ) : null}
       <Text style={s.title}>{title}</Text>
       <Text style={s.subtitle}>{subtitle}</Text>
     </FadeInView>
@@ -224,52 +218,36 @@ export function AuthScreen({ navigation, onLogin }) {
     <KeyboardAvoidingView style={s.screen} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <ScrollView contentContainerStyle={s.content} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
         <Header
-          badge="منصة TopDent لطب الأسنان"
-          title={mode === 'login' ? 'أهلاً بعودتك' : 'إنشاء حساب جديد'}
+          title={mode === 'login' ? 'تسجيل الدخول' : 'إنشاء حساب جديد'}
           subtitle={
             mode === 'login'
-              ? 'سجّل الدخول بحسابك كزبون أو شركة أو سائق لمتابعة أعمالك وطلباتك'
-              : 'أنشئ حسابك خلال ثوانٍ واستفد من كل خدمات TopDent'
+              ? 'أدخل بيانات حسابك لمتابعة طلباتك وإدارة أعمالك'
+              : 'أدخل بياناتك لإنشاء حسابك في TopDent'
           }
         />
 
-        {/* Animated Segmented Switcher */}
-        <FadeInView delay={60} style={s.switcher}>
+        {/* Crisp 50/50 Segmented Control */}
+        <View style={s.switcher}>
           {[
-            ['login', 'تسجيل الدخول', 'log-in-outline'],
-            ['register', 'حساب جديد', 'person-add-outline'],
-          ].map(([key, label, icon]) => {
+            ['login', 'تسجيل الدخول'],
+            ['register', 'إنشاء حساب'],
+          ].map(([key, label]) => {
             const active = mode === key;
             return (
               <ScalePressable
                 key={key}
+                scaleTo={0.98}
                 onPress={() => setMode(key)}
                 style={[s.switchTab, active && s.switchTabActive]}
               >
-                <Ionicons name={icon} size={17} color={active ? '#fff' : C.muted} />
-                <Text style={[s.switchTabText, active && s.switchTabTextActive]}>{label}</Text>
+                <Text numberOfLines={1} style={[s.switchTabText, active && s.switchTabTextActive]}>{label}</Text>
               </ScalePressable>
             );
           })}
-        </FadeInView>
-
-        {mode === 'login' && (
-          <FadeInView delay={100} style={s.rolesStrip}>
-            {[
-              ['person-outline', 'الزبائن والأطباء'],
-              ['business-outline', 'الشركات والمتاجر'],
-              ['car-outline', 'سائقو التوصيل'],
-            ].map(([icon, text]) => (
-              <View key={text} style={s.roleChip}>
-                <Ionicons name={icon} size={14} color={C.primary} />
-                <Text style={s.roleChipText}>{text}</Text>
-              </View>
-            ))}
-          </FadeInView>
-        )}
+        </View>
 
         {mode === 'register' && (
-          <FadeInView delay={90} style={s.section}>
+          <FadeInView delay={40} style={s.section}>
             <View style={s.sectionHeader}>
               <View style={s.stepBadge}><Text style={s.stepBadgeText}>1</Text></View>
               <Text style={s.sectionTitle}>البيانات الشخصية</Text>
@@ -284,11 +262,13 @@ export function AuthScreen({ navigation, onLogin }) {
           </FadeInView>
         )}
 
-        <FadeInView delay={130} style={s.section}>
-          <View style={s.sectionHeader}>
-            {mode === 'register' && <View style={s.stepBadge}><Text style={s.stepBadgeText}>2</Text></View>}
-            <Text style={s.sectionTitle}>{mode === 'login' ? 'بيانات الدخول الآمن' : 'الأمان وبيانات الدخول'}</Text>
-          </View>
+        <FadeInView delay={60} style={s.section}>
+          {mode === 'register' && (
+            <View style={s.sectionHeader}>
+              <View style={s.stepBadge}><Text style={s.stepBadgeText}>2</Text></View>
+              <Text style={s.sectionTitle}>بيانات الحساب</Text>
+            </View>
+          )}
           <Field label="البريد الإلكتروني" value={account.email} onChangeText={(v) => set('email', v)} icon="mail" placeholder="name@example.com" keyboardType="email-address" />
           <Field label="كلمة المرور" value={account.password} onChangeText={(v) => set('password', v)} icon="lock" placeholder="8 محارف على الأقل" secureTextEntry />
           {mode === 'register' && <PasswordStrength password={account.password} />}
@@ -303,7 +283,7 @@ export function AuthScreen({ navigation, onLogin }) {
         </FadeInView>
 
         {mode === 'register' && (
-          <FadeInView delay={160} style={s.terms}>
+          <FadeInView delay={90} style={s.terms}>
             <CheckRow value={account.acceptTerms} onChange={(v) => set('acceptTerms', v)}>
               أوافق على <Text style={s.link} onPress={() => Linking.openURL('https://topdent-1.onrender.com/terms')}>الشروط والأحكام</Text>.
             </CheckRow>
@@ -313,9 +293,9 @@ export function AuthScreen({ navigation, onLogin }) {
           </FadeInView>
         )}
 
-        <FadeInView delay={190}>
+        <FadeInView delay={110}>
           <Button
-            title={busy ? 'جارٍ المعالجة…' : mode === 'login' ? 'دخول آمن' : 'إنشاء الحساب'}
+            title={busy ? 'جارٍ المتابعة…' : mode === 'login' ? 'تسجيل الدخول' : 'إنشاء الحساب'}
             icon={mode === 'login' ? 'arrow' : 'plus'}
             onPress={submit}
             disabled={busy}
@@ -324,10 +304,10 @@ export function AuthScreen({ navigation, onLogin }) {
           {mode === 'login' && (
             <View style={s.companyInvite}>
               <View style={s.companyInviteRow}>
-                <Ionicons name="business" size={20} color={C.primary} />
+                <Ionicons name="business-outline" size={20} color={C.primary} />
                 <View style={{ flex: 1 }}>
                   <Text style={s.companyInviteTitle}>هل تمثل شركة أو متجر أدوات أسنان؟</Text>
-                  <Text style={s.companyInviteSub}>انضم لشبكة TopDent وابدأ عرض منتجاتك واستقبال الطلبات.</Text>
+                  <Text style={s.companyInviteSub}>سجّل شركتك لعرض منتجاتك واستقبال الطلبات عبر التطبيق.</Text>
                 </View>
               </View>
               <Button title="تسجيل شركة أو متجر" icon="company" secondary onPress={() => navigation.navigate('MerchantRegister')} />
@@ -391,9 +371,8 @@ export function MerchantRegisterScreen({ navigation }) {
     <KeyboardAvoidingView style={s.screen} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <ScrollView contentContainerStyle={s.content} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
         <Header
-          badge="شركاء TopDent"
           title="تسجيل شركة أو متجر"
-          subtitle="سيُرسل طلبك إلى إدارة المنصة للمراجعة السريعة قبل تفعيل لوحة التحكم الخاصة بشركتك"
+          subtitle="سيُرسل طلبك إلى إدارة المنصة للمراجعة قبل تفعيل لوحة التحكم الخاصة بشركتك"
         />
 
         <FadeInView delay={80} style={s.section}>
@@ -450,65 +429,48 @@ export function MerchantRegisterScreen({ navigation }) {
 
 const s = StyleSheet.create({
   screen: { flex: 1, backgroundColor: C.bg },
-  content: { padding: 20, paddingBottom: 52 },
-  header: { alignItems: 'center', paddingTop: 12, paddingBottom: 20 },
-  logoRing: {
-    padding: 8,
-    borderRadius: 26,
-    backgroundColor: '#eff6ff',
-    borderWidth: 1.5,
-    borderColor: '#bfdbfe',
-    marginBottom: 12,
-    ...softShadow,
-  },
-  badgePill: {
-    flexDirection: 'row-reverse',
-    alignItems: 'center',
-    gap: 5,
-    backgroundColor: '#eff6ff',
+  content: { padding: 18, paddingBottom: 48 },
+  header: { alignItems: 'center', paddingTop: 10, paddingBottom: 18 },
+  logoWrap: {
+    width: 72,
+    height: 72,
+    borderRadius: 20,
+    backgroundColor: C.card,
     borderWidth: 1,
-    borderColor: '#bfdbfe',
-    paddingHorizontal: 12,
-    paddingVertical: 5,
-    borderRadius: 99,
-    marginBottom: 8,
+    borderColor: '#e5ebf3',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 12,
+    ...shadow,
   },
-  badgeText: { color: C.primaryDark, fontSize: 12, fontWeight: '800' },
-  title: { color: C.ink, fontSize: 27, fontWeight: '900', textAlign: 'center', marginTop: 4 },
-  subtitle: { color: C.muted, fontSize: 13.5, lineHeight: 22, textAlign: 'center', marginTop: 7, maxWidth: 320 },
+  title: { color: C.ink, fontSize: 24, fontWeight: '900', textAlign: 'center' },
+  subtitle: { color: C.muted, fontSize: 13.5, lineHeight: 20, textAlign: 'center', marginTop: 6, maxWidth: 310 },
   switcher: {
     flexDirection: 'row-reverse',
-    backgroundColor: '#e2e8f0',
-    borderRadius: 16,
+    backgroundColor: '#e9eef5',
+    borderRadius: 14,
     padding: 4,
-    marginBottom: 14,
-    gap: 4,
+    marginBottom: 16,
+    height: 50,
+    alignItems: 'stretch',
   },
   switchTab: {
     flex: 1,
-    flexDirection: 'row-reverse',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 6,
-    paddingVertical: 12,
-    borderRadius: 13,
+    borderRadius: 11,
+    paddingHorizontal: 8,
   },
-  switchTabActive: { backgroundColor: C.primary, ...softShadow },
-  switchTabText: { color: C.muted, fontWeight: '800', fontSize: 14 },
-  switchTabTextActive: { color: '#fff', fontWeight: '900' },
-  rolesStrip: { flexDirection: 'row-reverse', justifyContent: 'center', flexWrap: 'wrap', gap: 6, marginBottom: 14 },
-  roleChip: {
-    flexDirection: 'row-reverse',
-    alignItems: 'center',
-    gap: 4,
-    backgroundColor: C.card,
-    borderWidth: 1,
-    borderColor: C.border,
-    borderRadius: 99,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
+  switchTabActive: {
+    backgroundColor: '#ffffff',
+    shadowColor: '#0f172a',
+    shadowOpacity: 0.08,
+    shadowRadius: 6,
+    shadowOffset: { width: 0, height: 2 },
+    elevation: 2,
   },
-  roleChipText: { color: C.inkSoft, fontSize: 11, fontWeight: '700' },
+  switchTabText: { color: '#64748b', fontWeight: '700', fontSize: 14, textAlign: 'center' },
+  switchTabTextActive: { color: C.primaryDark, fontWeight: '900' },
   section: {
     backgroundColor: C.card,
     borderRadius: 22,

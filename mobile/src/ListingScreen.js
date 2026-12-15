@@ -205,7 +205,7 @@ export default function ListingScreen({ route, navigation, user }) {
         </View>
         <View style={s.row}>
           {[
-            ['new', 'جديد', 'sparkles-outline'],
+            ['new', 'جديد', 'checkmark-circle-outline'],
             ['used', 'مستعمل', 'repeat-outline'],
           ].map(([v, label, icon]) => (
             <Choice key={v} label={label} icon={icon} active={form.condition === v} onPress={() => set('condition', v)} />

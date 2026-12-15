@@ -1,7 +1,9 @@
 import React, { useEffect, useRef } from 'react';
 import { Animated, Easing, Pressable, View } from 'react-native';
 
-export function FadeInView({ children, delay = 0, distance = 14, duration = 360, style }) {
+const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
+
+export function FadeInView({ children, delay = 0, distance = 10, duration = 280, style, onLayout, ...rest }) {
   const opacity = useRef(new Animated.Value(0)).current;
   const translateY = useRef(new Animated.Value(distance)).current;
 
@@ -27,7 +29,11 @@ export function FadeInView({ children, delay = 0, distance = 14, duration = 360,
   }, [delay, distance, duration, opacity, translateY]);
 
   return (
-    <Animated.View style={[style, { opacity, transform: [{ translateY }] }]}>
+    <Animated.View
+      onLayout={onLayout}
+      {...rest}
+      style={[style, { opacity, transform: [{ translateY }] }]}
+    >
       {children}
     </Animated.View>
   );
@@ -37,7 +43,7 @@ export function ScalePressable({
   children,
   onPress,
   disabled = false,
-  scaleTo = 0.965,
+  scaleTo = 0.97,
   style,
   testID,
   accessibilityRole = 'button',
@@ -46,6 +52,7 @@ export function ScalePressable({
   accessibilityState,
   hitSlop,
   buttonRef,
+  onLayout,
 }) {
   const scale = useRef(new Animated.Value(1)).current;
 
@@ -53,17 +60,18 @@ export function ScalePressable({
     Animated.spring(scale, {
       toValue,
       useNativeDriver: true,
-      speed: 32,
-      bounciness: 6,
+      speed: 36,
+      bounciness: 4,
     }).start();
   };
 
   return (
-    <Pressable
+    <AnimatedPressable
       ref={buttonRef}
       testID={testID}
       disabled={disabled}
       onPress={onPress}
+      onLayout={onLayout}
       onPressIn={() => !disabled && animateTo(scaleTo)}
       onPressOut={() => animateTo(1)}
       accessibilityRole={accessibilityRole}
@@ -71,11 +79,10 @@ export function ScalePressable({
       accessibilityHint={accessibilityHint}
       accessibilityState={accessibilityState}
       hitSlop={hitSlop}
+      style={[style, { transform: [{ scale }] }]}
     >
-      <Animated.View style={[style, { transform: [{ scale }] }]}>
-        {children}
-      </Animated.View>
-    </Pressable>
+      {children}
+    </AnimatedPressable>
   );
 }
 

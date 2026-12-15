@@ -429,7 +429,7 @@ function Overview({ data, isMerchant, isDriver, navigation, onJump }) {
   const stats = data.stats || data;
   const cards = [
     ['إجمالي الطلبات', stats.orders || stats.totalOrders || data.orders?.length || data.assignments?.length || 0, 'receipt-outline', '#eff6ff', C.primary, 'orders'],
-    ['طلبات جديدة', stats.newOrders || 0, 'sparkles-outline', '#fffbeb', '#d97706', 'orders'],
+    ['طلبات جديدة', stats.newOrders || 0, 'time-outline', '#fffbeb', '#d97706', 'orders'],
     ['قيد التجهيز والتوصيل', stats.inDelivery || stats.preparingOrders || 0, 'bicycle-outline', '#ecfdf5', '#059669', 'orders'],
     ['منتجات بانتظار الاعتماد', stats.pendingProducts || 0, 'hourglass-outline', '#fef2f2', '#e11d48', 'products'],
   ];
