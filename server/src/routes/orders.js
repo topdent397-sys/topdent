@@ -419,7 +419,7 @@ router.get('/manager/drivers', verifyToken, requireRole(['manager', 'admin']), a
 }));
 
 router.get('/driver/assignments', verifyToken, requireAnyPermission(['orders.view', 'orders.confirm_delivery']), asyncHandler(async (req, res) => {
-  const { data: driver, error: driverError } = await supabaseAdmin.from('driver_profiles').select('id, vehicle_info').eq('user_id', req.user.id).maybeSingle();
+  const { data: driver, error: driverError } = await supabaseAdmin.from('driver_profiles').select('id, vehicle_info, is_available').eq('user_id', req.user.id).maybeSingle();
   if (driverError) throw driverError;
   if (!driver) throw new AppError(404, 'ملف السائق غير موجود', 'DRIVER_NOT_FOUND');
   const { data, error } = await supabaseAdmin.from('orders').select('*, customer:users(full_name, phone, whatsapp, province, address), merchant:merchants(id, user_id, company_name, phone, whatsapp), items:order_items(*)').eq('assigned_driver_id', driver.id).in('status', ['assigned_to_driver', 'in_delivery', 'arrived']).order('created_at', { ascending: false });
@@ -438,7 +438,7 @@ router.get('/driver/assignments', verifyToken, requireAnyPermission(['orders.vie
     } : null;
     return { ...order, route, driver_location: driverLocation };
   });
-  res.json({ orders: enriched, driverLocation });
+  res.json({ orders: enriched, driverLocation, driverAvailable: Boolean(driver.is_available) });
 }));
 
 router.get('/:id', verifyToken, validate({ params: idParamsSchema }), asyncHandler(async (req, res) => {

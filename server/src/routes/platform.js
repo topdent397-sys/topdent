@@ -820,6 +820,22 @@ router.patch('/settings', requirePermission('settings.manage'), asyncHandler(asy
   res.json({ setting: data });
 }));
 
+router.get('/delivery-issues', requirePermission('orders.view'), asyncHandler(async (req, res) => {
+  let query = supabaseAdmin
+    .from('delivery_issues')
+    .select('*, order:orders(id, order_number, status, merchant_id, customer:users(full_name, phone), merchant:merchants(company_name)), driver:driver_profiles(id, user:users(full_name, phone))')
+    .order('created_at', { ascending: false })
+    .limit(100);
+  const { data, error } = await query;
+  if (error) throw error;
+  let issues = data || [];
+  if (!req.user.hasGlobalScope) {
+    const allowed = new Set(req.user.companyIds || []);
+    issues = issues.filter((item) => item.order && allowed.has(item.order.merchant_id));
+  }
+  res.json({ issues });
+}));
+
 router.post('/orders/:id/issues', requireAnyPermission(['orders.confirm_delivery', 'orders.change_status']), validate({ params: idParamsSchema, body: deliveryIssueSchema }), asyncHandler(async (req, res) => {
   const order = await getOrderWithRelations(req.params.id);
   await assertOrderAccess(order, req.user);

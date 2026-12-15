@@ -2,17 +2,32 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import toast from 'react-hot-toast';
-import { FiBell, FiSearch, FiSend, FiUsers } from 'react-icons/fi';
+import { FiBell, FiSearch, FiSend, FiShield, FiUserPlus, FiUsers } from 'react-icons/fi';
 import api from '@/lib/api';
 import { apiError, formatDate, roleLabels } from '@/lib/format';
 import DataTable from './DataTable';
 
-export default function UsersAndNotifications({ companies = [], canSendNotifications = false }) {
+const EMPTY_USER = {
+  fullName: '',
+  email: '',
+  password: '',
+  phone: '',
+  province: '',
+  roleId: '',
+  companyId: '',
+};
+
+export default function UsersAndNotifications({ companies = [], roles = [], canSendNotifications = false, canCreateUsers = false, canAssignRoles = false }) {
   const [users, setUsers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [roleFilter, setRoleFilter] = useState('');
   const [sending, setSending] = useState(false);
+  const [showCreate, setShowCreate] = useState(false);
+  const [creating, setCreating] = useState(false);
+  const [newUser, setNewUser] = useState(EMPTY_USER);
+  const [assigningUser, setAssigningUser] = useState(null);
+  const [assignForm, setAssignForm] = useState({ roleId: '', companyId: '' });
   const [broadcast, setBroadcast] = useState({
     target: 'all',
     companyId: '',
@@ -47,6 +62,61 @@ export default function UsersAndNotifications({ companies = [], canSendNotificat
     try {
       await api.patch(`/admin/users/${userItem.id}`, { accountStatus: nextStatus });
       toast.success(nextStatus === 'active' ? 'تم تفعيل الحساب' : 'تم إيقاف الحساب');
+      load();
+    } catch (error) {
+      toast.error(apiError(error));
+    }
+  };
+
+  const createUser = async (event) => {
+    event.preventDefault();
+    if (!newUser.fullName.trim() || !newUser.email.trim() || newUser.password.length < 12) {
+      toast.error('أدخل الاسم والبريد وكلمة مرور من 12 محرفاً على الأقل');
+      return;
+    }
+    setCreating(true);
+    try {
+      const selectedRole = roles.find((r) => r.id === newUser.roleId);
+      const res = await api.post('/platform/users', {
+        fullName: newUser.fullName.trim(),
+        email: newUser.email.trim().toLowerCase(),
+        password: newUser.password,
+        phone: newUser.phone.trim() || undefined,
+        province: newUser.province.trim() || undefined,
+      });
+      if (newUser.roleId && res?.user?.id) {
+        await api.post('/platform/roles/assign', {
+          userId: res.user.id,
+          roleId: newUser.roleId,
+          scopeType: selectedRole?.scope_type === 'company' ? 'company' : 'platform',
+          ...(selectedRole?.scope_type === 'company' && newUser.companyId ? { companyId: newUser.companyId } : {}),
+        });
+      }
+      toast.success('تم إنشاء حساب المستخدم بنجاح');
+      setNewUser(EMPTY_USER);
+      setShowCreate(false);
+      load();
+    } catch (error) {
+      toast.error(apiError(error));
+    } finally {
+      setCreating(false);
+    }
+  };
+
+  const saveRoleAssignment = async (event) => {
+    event.preventDefault();
+    if (!assigningUser || !assignForm.roleId) return;
+    const selectedRole = roles.find((r) => r.id === assignForm.roleId);
+    try {
+      await api.post('/platform/roles/assign', {
+        userId: assigningUser.id,
+        roleId: assignForm.roleId,
+        scopeType: selectedRole?.scope_type === 'company' ? 'company' : 'platform',
+        ...(selectedRole?.scope_type === 'company' && assignForm.companyId ? { companyId: assignForm.companyId } : {}),
+      });
+      toast.success('تم تعيين الدور للمستخدم بنجاح');
+      setAssigningUser(null);
+      setAssignForm({ roleId: '', companyId: '' });
       load();
     } catch (error) {
       toast.error(apiError(error));
@@ -165,6 +235,16 @@ export default function UsersAndNotifications({ companies = [], canSendNotificat
             دليل المستخدمين ({users.length})
           </h3>
           <div className="flex flex-wrap gap-2">
+            {canCreateUsers && (
+              <button
+                type="button"
+                onClick={() => setShowCreate((c) => !c)}
+                className="btn-primary flex items-center gap-2 text-xs"
+              >
+                <FiUserPlus />
+                <span>{showCreate ? 'إغلاق النموذج' : 'إضافة مستخدم / موظف'}</span>
+              </button>
+            )}
             <div className="relative">
               <FiSearch className="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 text-secondary-400" />
               <input
@@ -187,6 +267,62 @@ export default function UsersAndNotifications({ companies = [], canSendNotificat
             </select>
           </div>
         </div>
+
+        {showCreate && (
+          <form onSubmit={createUser} className="rounded-2xl border border-primary-100 bg-white p-6 shadow-card">
+            <h4 className="mb-4 text-base font-black text-secondary-900">إنشاء حساب مستخدم أو موظف إداري</h4>
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              <label className="block space-y-1.5 text-sm font-bold text-secondary-700">
+                <span>الاسم الكامل *</span>
+                <input required className="input-base" value={newUser.fullName} onChange={(e) => setNewUser((c) => ({ ...c, fullName: e.target.value }))} />
+              </label>
+              <label className="block space-y-1.5 text-sm font-bold text-secondary-700">
+                <span>البريد الإلكتروني *</span>
+                <input required type="email" className="input-base" value={newUser.email} onChange={(e) => setNewUser((c) => ({ ...c, email: e.target.value }))} />
+              </label>
+              <label className="block space-y-1.5 text-sm font-bold text-secondary-700">
+                <span>كلمة المرور (12 محرفاً على الأقل) *</span>
+                <input required minLength={12} type="password" className="input-base" value={newUser.password} onChange={(e) => setNewUser((c) => ({ ...c, password: e.target.value }))} />
+              </label>
+              <label className="block space-y-1.5 text-sm font-bold text-secondary-700">
+                <span>رقم الهاتف</span>
+                <input className="input-base" value={newUser.phone} onChange={(e) => setNewUser((c) => ({ ...c, phone: e.target.value }))} />
+              </label>
+              <label className="block space-y-1.5 text-sm font-bold text-secondary-700">
+                <span>المحافظة</span>
+                <input className="input-base" value={newUser.province} onChange={(e) => setNewUser((c) => ({ ...c, province: e.target.value }))} />
+              </label>
+              {canAssignRoles && roles.length > 0 && (
+                <label className="block space-y-1.5 text-sm font-bold text-secondary-700">
+                  <span>تعيين دور مباشر (اختياري)</span>
+                  <select className="input-base" value={newUser.roleId} onChange={(e) => setNewUser((c) => ({ ...c, roleId: e.target.value }))}>
+                    <option value="">بدون دور إضافي</option>
+                    {roles.map((r) => (
+                      <option key={r.id} value={r.id}>{r.name_ar || r.key}</option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              {roles.find((r) => r.id === newUser.roleId)?.scope_type === 'company' && (
+                <label className="block space-y-1.5 text-sm font-bold text-secondary-700">
+                  <span>الشركة المرتبطة بالدور</span>
+                  <select required className="input-base" value={newUser.companyId} onChange={(e) => setNewUser((c) => ({ ...c, companyId: e.target.value }))}>
+                    <option value="">اختر الشركة</option>
+                    {companies.map((comp) => (
+                      <option key={comp.id} value={comp.id}>{comp.company_name}</option>
+                    ))}
+                  </select>
+                </label>
+              )}
+            </div>
+            <div className="mt-4 flex justify-end gap-2">
+              <button type="button" onClick={() => setShowCreate(false)} className="btn-secondary text-xs">إلغاء</button>
+              <button type="submit" disabled={creating} className="btn-primary text-xs">
+                {creating ? 'جارٍ الإنشاء…' : 'حفظ وإنشاء الحساب'}
+              </button>
+            </div>
+          </form>
+        )}
 
         {loading ? (
           <div className="rounded-2xl bg-white p-10 text-center text-secondary-500 shadow-card">جارٍ تحميل المستخدمين…</div>
@@ -230,19 +366,82 @@ export default function UsersAndNotifications({ companies = [], canSendNotificat
                 key: 'actions',
                 label: 'إجراء',
                 render: (u) => (
-                  <button
-                    type="button"
-                    onClick={() => toggleUserStatus(u)}
-                    className={`btn-secondary px-3 py-1.5 text-xs ${u.account_status === 'active' ? 'text-red-700' : 'text-emerald-700'}`}
-                  >
-                    {u.account_status === 'active' ? 'إيقاف الحساب' : 'تفعيل الحساب'}
-                  </button>
+                  <div className="flex flex-wrap gap-1.5">
+                    {canAssignRoles && roles.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAssigningUser(u);
+                          setAssignForm({ roleId: roles[0]?.id || '', companyId: '' });
+                        }}
+                        className="btn-secondary inline-flex items-center gap-1 px-2.5 py-1.5 text-xs"
+                      >
+                        <FiShield />
+                        <span>تعيين دور</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => toggleUserStatus(u)}
+                      className={`btn-secondary px-3 py-1.5 text-xs ${u.account_status === 'active' ? 'text-red-700' : 'text-emerald-700'}`}
+                    >
+                      {u.account_status === 'active' ? 'إيقاف الحساب' : 'تفعيل الحساب'}
+                    </button>
+                  </div>
                 ),
               },
             ]}
           />
         )}
       </div>
+
+      {assigningUser && (
+        <div
+          className="fixed inset-0 z-50 grid place-items-center bg-secondary-900/50 p-4"
+          onMouseDown={(e) => e.target === e.currentTarget && setAssigningUser(null)}
+        >
+          <form onSubmit={saveRoleAssignment} className="w-full max-w-md rounded-3xl bg-white p-6 shadow-2xl">
+            <h3 className="text-lg font-black text-secondary-900">تعيين دور للمستخدم</h3>
+            <p className="mt-1 text-xs text-secondary-500">{assigningUser.full_name} ({assigningUser.email})</p>
+            <div className="mt-4 space-y-3">
+              <label className="block space-y-1.5 text-sm font-bold text-secondary-700">
+                <span>الدور</span>
+                <select
+                  required
+                  className="input-base"
+                  value={assignForm.roleId}
+                  onChange={(e) => setAssignForm((c) => ({ ...c, roleId: e.target.value }))}
+                >
+                  <option value="">اختر الدور</option>
+                  {roles.map((r) => (
+                    <option key={r.id} value={r.id}>{r.name_ar || r.key}</option>
+                  ))}
+                </select>
+              </label>
+              {roles.find((r) => r.id === assignForm.roleId)?.scope_type === 'company' && (
+                <label className="block space-y-1.5 text-sm font-bold text-secondary-700">
+                  <span>الشركة</span>
+                  <select
+                    required
+                    className="input-base"
+                    value={assignForm.companyId}
+                    onChange={(e) => setAssignForm((c) => ({ ...c, companyId: e.target.value }))}
+                  >
+                    <option value="">اختر الشركة</option>
+                    {companies.map((comp) => (
+                      <option key={comp.id} value={comp.id}>{comp.company_name}</option>
+                    ))}
+                  </select>
+                </label>
+              )}
+            </div>
+            <div className="mt-5 flex justify-end gap-2">
+              <button type="button" onClick={() => setAssigningUser(null)} className="btn-secondary text-xs">إلغاء</button>
+              <button type="submit" className="btn-primary text-xs">حفظ الدور</button>
+            </div>
+          </form>
+        </div>
+      )}
     </div>
   );
 }

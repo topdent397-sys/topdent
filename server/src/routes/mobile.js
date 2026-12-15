@@ -173,6 +173,22 @@ router.post('/driver/location', verifyToken, validate({ body: driverLocationSche
   if (error) throw error;
   res.json({ message: 'تم تحديث موقع السائق بنجاح', location: currentLocation });
 }));
+router.patch('/driver/availability', verifyToken, asyncHandler(async (req, res) => {
+  const isAvailable = Boolean(req.body?.isAvailable);
+  const { data: driver, error: driverError } = await supabaseAdmin
+    .from('driver_profiles')
+    .select('id, is_active')
+    .eq('user_id', req.user.id)
+    .maybeSingle();
+  if (driverError) throw driverError;
+  if (!driver) throw new AppError(404, 'ملف السائق غير موجود', 'DRIVER_NOT_FOUND');
+  const { error } = await supabaseAdmin
+    .from('driver_profiles')
+    .update({ is_available: isAvailable, updated_at: new Date().toISOString() })
+    .eq('id', driver.id);
+  if (error) throw error;
+  res.json({ message: isAvailable ? 'أنت الآن متاح لاستقبال الطلبات' : 'تم تحويل حالتك إلى استراحة', isAvailable });
+}));
 router.get('/orders/:id/tracking', verifyToken, validate({ params: idParamsSchema }), asyncHandler(async (req, res) => {
   const order = await getOrderWithRelations(req.params.id);
   await assertOrderAccess(order, req.user);

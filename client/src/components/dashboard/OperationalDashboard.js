@@ -5,9 +5,12 @@ import toast from 'react-hot-toast';
 import {
   FiActivity,
   FiAlertCircle,
+  FiBarChart2,
   FiBriefcase,
   FiCheckCircle,
   FiDollarSign,
+  FiDownload,
+  FiEdit2,
   FiFileText,
   FiGrid,
   FiHome,
@@ -15,6 +18,8 @@ import {
   FiInbox,
   FiPackage,
   FiPercent,
+  FiPlus,
+  FiPrinter,
   FiSettings,
   FiShield,
   FiShoppingBag,
@@ -39,6 +44,7 @@ import AdminSettingsPanel from './AdminSettingsPanel';
 import DiscountsManagement from './DiscountsManagement';
 import RequestsManagement from './RequestsManagement';
 import UsersAndNotifications from './UsersAndNotifications';
+import ReportsManagement from './ReportsManagement';
 
 const STATUS_STYLES = {
   approved: 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200',
@@ -126,6 +132,8 @@ export default function OperationalDashboard({ title, eyebrow }) {
   const [assigning, setAssigning] = useState(null);
   const [rejecting, setRejecting] = useState(null);
   const [showProductForm, setShowProductForm] = useState(false);
+  const [editingProduct, setEditingProduct] = useState(null);
+  const [companyModal, setCompanyModal] = useState(null);
   const [detail, setDetail] = useState({ open: false, title: '', data: null, loading: false });
   const [filters, setFilters] = useState({});
   const [companies, setCompanies] = useState([]);
@@ -145,6 +153,7 @@ export default function OperationalDashboard({ title, eyebrow }) {
       { id: 'discounts', label: 'أكواد الخصم', icon: FiPercent, anyOf: ['offers.view', 'catalog.view', 'settings.view'] },
       { id: 'requests', label: 'الاستئجار والبلاغات', icon: FiInbox, anyOf: ['orders.view', 'products.view'] },
       { id: 'invoices', label: 'المالية والفواتير', icon: FiFileText, anyOf: ['invoices.view', 'finance.view'] },
+      { id: 'reports', label: 'التقارير والتحليلات', icon: FiBarChart2, anyOf: ['reports.view', 'dashboard.view'] },
       { id: 'users', label: 'المستخدمون والإشعارات', icon: FiUsers, anyOf: ['users.view', 'notifications.send'] },
       { id: 'catalog', label: 'التصنيفات والمحافظات', icon: FiGrid, anyOf: ['catalog.view', 'catalog.manage'] },
       { id: 'roles', label: 'الأدوار والصلاحيات', icon: FiShield, permission: 'roles.view' },
@@ -261,6 +270,125 @@ export default function OperationalDashboard({ title, eyebrow }) {
     }
   };
 
+  const saveCompany = async (event) => {
+    event.preventDefault();
+    if (!companyModal) return;
+    if (companyModal.mode === 'create') {
+      if (!companyModal.managerUserId || !companyModal.companyName?.trim()) {
+        toast.error('أدخل اسم الشركة ومعرّف حساب المدير');
+        return;
+      }
+      const response = await request(() =>
+        api.post('/platform/companies', {
+          managerUserId: companyModal.managerUserId.trim(),
+          companyName: companyModal.companyName.trim(),
+          phone: companyModal.phone || undefined,
+          whatsapp: companyModal.whatsapp || undefined,
+          province: companyModal.province || undefined,
+          area: companyModal.area || undefined,
+          contactEmail: companyModal.contactEmail || undefined,
+          description: companyModal.description || undefined,
+          dollarRate: Number(companyModal.dollarRate || 1),
+        })
+      );
+      if (response) {
+        toast.success('تم إنشاء الشركة بنجاح');
+        setCompanyModal(null);
+        load();
+      }
+    } else {
+      const response = await request(() =>
+        api.patch(`/platform/companies/${companyModal.id}`, {
+          companyName: companyModal.companyName?.trim(),
+          phone: companyModal.phone || null,
+          whatsapp: companyModal.whatsapp || null,
+          province: companyModal.province || null,
+          area: companyModal.area || null,
+          contactEmail: companyModal.contactEmail || null,
+          description: companyModal.description || null,
+          dollarRate: Number(companyModal.dollarRate || 1),
+        })
+      );
+      if (response) {
+        toast.success('تم تحديث بيانات الشركة');
+        setCompanyModal(null);
+        load();
+      }
+    }
+  };
+
+  const saveQuickProduct = async (event) => {
+    event.preventDefault();
+    if (!editingProduct) return;
+    const response = await request(() =>
+      api.patch(`/platform/products/${editingProduct.id}`, {
+        price: Number(editingProduct.price),
+        stockQuantity: Number(editingProduct.stockQuantity),
+        isActive: Boolean(editingProduct.isActive),
+      })
+    );
+    if (response) {
+      toast.success('تم تحديث السعر والمخزون بنجاح');
+      setEditingProduct(null);
+      load();
+    }
+  };
+
+  const printInvoice = async (invoice) => {
+    const res = await request(() => api.get(`/platform/invoices/${invoice.id}`));
+    const inv = res?.invoice;
+    if (!inv) return;
+    const rowsHtml = (inv.items || [])
+      .map(
+        (it) =>
+          `<tr><td>${it.name || '—'}</td><td>${it.quantity}</td><td>${formatMoney(it.unit_price, inv.currency)}</td><td>${formatMoney(it.line_total, inv.currency)}</td></tr>`
+      )
+      .join('');
+    const win = window.open('', '_blank', 'width=820,height=900');
+    if (!win) {
+      toast.error('يرجى السماح بالنوافذ المنبثقة لطباعة الفاتورة');
+      return;
+    }
+    win.document.write(`<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>فاتورة ${inv.invoice_number}</title>
+      <style>body{font-family:Tahoma,Arial,sans-serif;padding:32px;color:#0f172a}h1{margin:0 0 6px}table{width:100%;border-collapse:collapse;margin-top:20px}th,td{border:1px solid #cbd5e1;padding:10px;text-align:right}th{background:#f1f5f9}.meta{display:flex;justify-content:space-between;margin:16px 0;padding:14px;background:#f8fafc;border-radius:10px}.total{margin-top:20px;font-size:20px;font-weight:bold;text-align:left}</style>
+      </head><body>
+      <h1>فاتورة TopDent — ${inv.invoice_number}</h1>
+      <div class="meta">
+        <div><strong>الشركة:</strong> ${inv.company?.company_name || 'TopDent'}<br/><strong>العميل:</strong> ${inv.customer?.full_name || '—'} (${inv.customer?.phone || '—'})</div>
+        <div><strong>التاريخ:</strong> ${formatDate(inv.issued_at, true)}<br/><strong>العملة:</strong> ${inv.currency || 'SYP'}</div>
+      </div>
+      <table><thead><tr><th>المنتج</th><th>الكمية</th><th>سعر الوحدة</th><th>الإجمالي</th></tr></thead><tbody>${rowsHtml}</tbody></table>
+      <div class="total">الإجمالي النهائي: ${formatMoney(inv.total, inv.currency)}</div>
+      <script>window.onload=function(){window.print();}</script></body></html>`);
+    win.document.close();
+  };
+
+  const downloadInvoiceCsv = async (invoice) => {
+    const res = await request(() => api.get(`/platform/invoices/${invoice.id}`));
+    const inv = res?.invoice;
+    if (!inv) return;
+    const esc = (v) => `"${String(v ?? '').replaceAll('"', '""')}"`;
+    const lines = [
+      ['الفاتورة', inv.invoice_number].map(esc).join(','),
+      ['الشركة', inv.company?.company_name || 'TopDent'].map(esc).join(','),
+      ['العميل', inv.customer?.full_name || '—'].map(esc).join(','),
+      ['الإجمالي', inv.total].map(esc).join(','),
+      '',
+      ['المنتج', 'الكمية', 'سعر الوحدة', 'الإجمالي'].map(esc).join(','),
+      ...(inv.items || []).map((it) => [it.name, it.quantity, it.unit_price, it.line_total].map(esc).join(',')),
+    ];
+    const blob = new Blob([`\ufeff${lines.join('\n')}`], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${inv.invoice_number}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    toast.success('تم تحميل الفاتورة بصيغة CSV');
+  };
+
   const content =
     active === 'overview' ? (
       <div className="space-y-6">
@@ -360,6 +488,32 @@ export default function OperationalDashboard({ title, eyebrow }) {
       </div>
     ) : active === 'companies' ? (
       <div className="space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 className="text-lg font-black text-secondary-900">إدارة الشركات والمتاجر</h2>
+          {hasGlobalScope && can('companies.create') && (
+            <button
+              type="button"
+              onClick={() =>
+                setCompanyModal({
+                  mode: 'create',
+                  managerUserId: '',
+                  companyName: '',
+                  phone: '',
+                  whatsapp: '',
+                  province: '',
+                  area: '',
+                  contactEmail: '',
+                  description: '',
+                  dollarRate: 1,
+                })
+              }
+              className="btn-primary flex items-center gap-2 text-xs"
+            >
+              <FiPlus />
+              <span>إضافة شركة جديدة</span>
+            </button>
+          )}
+        </div>
         <DataTable
           rows={data.companies?.companies || []}
           empty="لا توجد شركات ضمن نطاقك."
@@ -392,6 +546,29 @@ export default function OperationalDashboard({ title, eyebrow }) {
               render: (company) => (
                 <div className="flex flex-wrap gap-1.5">
                   <button className="btn-secondary px-3 py-1.5 text-xs" onClick={() => openDetail(`/platform/companies/${company.id}`, `ملف الشركة: ${company.company_name}`)}>التفاصيل</button>
+                  {can('companies.update') && (
+                    <button
+                      type="button"
+                      className="btn-secondary inline-flex items-center gap-1 px-2.5 py-1.5 text-xs"
+                      onClick={() =>
+                        setCompanyModal({
+                          mode: 'edit',
+                          id: company.id,
+                          companyName: company.company_name || '',
+                          phone: company.phone || '',
+                          whatsapp: company.whatsapp || '',
+                          province: company.province || '',
+                          area: company.area || '',
+                          contactEmail: company.contact_email || '',
+                          description: company.description || '',
+                          dollarRate: company.dollar_rate || 1,
+                        })
+                      }
+                    >
+                      <FiEdit2 />
+                      <span>تعديل</span>
+                    </button>
+                  )}
                   {hasGlobalScope && can('users.update') && company.manager?.email && (
                     <button className="btn-secondary px-3 py-1.5 text-xs" onClick={() => resetCompanyManagerPassword(company)}>كلمة المرور</button>
                   )}
@@ -417,9 +594,17 @@ export default function OperationalDashboard({ title, eyebrow }) {
     ) : active === 'discounts' ? (
       <DiscountsManagement companies={companies} />
     ) : active === 'requests' ? (
-      <RequestsManagement />
+      <RequestsManagement onReassignDriver={(order) => setAssigning(order)} />
+    ) : active === 'reports' ? (
+      <ReportsManagement companies={companies} />
     ) : active === 'users' ? (
-      <UsersAndNotifications companies={companies} canSendNotifications={can('notifications.send')} />
+      <UsersAndNotifications
+        companies={companies}
+        roles={data.roles?.roles || []}
+        canSendNotifications={can('notifications.send')}
+        canCreateUsers={hasGlobalScope && can('users.create')}
+        canAssignRoles={hasGlobalScope && (can('roles.assign') || can('users.assign_role'))}
+      />
     ) : active === 'catalog' ? (
       <CatalogManagement canManage={can('catalog.manage')} />
     ) : active === 'settings' ? (
@@ -455,6 +640,25 @@ export default function OperationalDashboard({ title, eyebrow }) {
               render: (product) => (
                 <div className="flex flex-wrap gap-1.5">
                   <button className="btn-secondary px-3 py-1.5 text-xs" onClick={() => openDetail(`/platform/products/${product.id}`, `ملف المنتج: ${product.name}`)}>التفاصيل</button>
+                  {(can('products.update') || can('products.price.update') || can('products.stock.update')) && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setEditingProduct({
+                          id: product.id,
+                          name: product.name,
+                          currency: product.currency,
+                          price: product.price ?? 0,
+                          stockQuantity: product.stock_quantity ?? 0,
+                          isActive: Boolean(product.is_active),
+                        })
+                      }
+                      className="btn-secondary inline-flex items-center gap-1 px-2.5 py-1.5 text-xs"
+                    >
+                      <FiEdit2 />
+                      <span>تعديل سريع</span>
+                    </button>
+                  )}
                   {can('products.approve') && product.status === 'pending' && (
                     <button
                       onClick={async () => {
@@ -529,9 +733,19 @@ export default function OperationalDashboard({ title, eyebrow }) {
                   key: 'actions',
                   label: 'إجراءات',
                   render: (invoice) => (
-                    <button className="btn-secondary px-3 py-1.5 text-xs" onClick={() => openDetail(`/platform/invoices/${invoice.id}`, `تفاصيل الفاتورة: ${invoice.invoice_number}`)}>
-                      التفاصيل الكاملة
-                    </button>
+                    <div className="flex flex-wrap gap-1.5">
+                      <button className="btn-secondary px-2.5 py-1.5 text-xs" onClick={() => openDetail(`/platform/invoices/${invoice.id}`, `تفاصيل الفاتورة: ${invoice.invoice_number}`)}>
+                        التفاصيل
+                      </button>
+                      <button type="button" className="btn-secondary inline-flex items-center gap-1 px-2.5 py-1.5 text-xs" onClick={() => printInvoice(invoice)}>
+                        <FiPrinter />
+                        <span>طباعة</span>
+                      </button>
+                      <button type="button" className="btn-primary inline-flex items-center gap-1 px-2.5 py-1.5 text-xs" onClick={() => downloadInvoiceCsv(invoice)}>
+                        <FiDownload />
+                        <span>CSV</span>
+                      </button>
+                    </div>
                   ),
                 },
               ]}
@@ -643,6 +857,123 @@ export default function OperationalDashboard({ title, eyebrow }) {
         }}
         onClose={() => setRejecting(null)}
       />
+
+      {companyModal && (
+        <div
+          className="fixed inset-0 z-50 grid place-items-center bg-secondary-900/50 p-4"
+          onMouseDown={(e) => e.target === e.currentTarget && setCompanyModal(null)}
+        >
+          <form onSubmit={saveCompany} className="max-h-[92vh] w-full max-w-xl overflow-auto rounded-3xl bg-white p-6 shadow-2xl">
+            <h3 className="text-lg font-black text-secondary-900">
+              {companyModal.mode === 'create' ? 'إضافة شركة أو متجر جديد' : `تعديل بيانات: ${companyModal.companyName}`}
+            </h3>
+            <div className="mt-4 grid gap-3 sm:grid-cols-2">
+              <label className="block space-y-1 text-xs font-bold text-secondary-700 sm:col-span-2">
+                <span>اسم الشركة *</span>
+                <input
+                  required
+                  className="input-base"
+                  value={companyModal.companyName}
+                  onChange={(e) => setCompanyModal((c) => ({ ...c, companyName: e.target.value }))}
+                />
+              </label>
+              {companyModal.mode === 'create' && (
+                <label className="block space-y-1 text-xs font-bold text-secondary-700 sm:col-span-2">
+                  <span>معرّف حساب المدير (User UUID) *</span>
+                  <input
+                    required
+                    className="input-base font-mono text-xs"
+                    placeholder="انسخه من قسم المستخدمون"
+                    value={companyModal.managerUserId}
+                    onChange={(e) => setCompanyModal((c) => ({ ...c, managerUserId: e.target.value }))}
+                  />
+                </label>
+              )}
+              <label className="block space-y-1 text-xs font-bold text-secondary-700">
+                <span>رقم الهاتف</span>
+                <input className="input-base" value={companyModal.phone} onChange={(e) => setCompanyModal((c) => ({ ...c, phone: e.target.value }))} />
+              </label>
+              <label className="block space-y-1 text-xs font-bold text-secondary-700">
+                <span>رقم الواتساب</span>
+                <input className="input-base" value={companyModal.whatsapp} onChange={(e) => setCompanyModal((c) => ({ ...c, whatsapp: e.target.value }))} />
+              </label>
+              <label className="block space-y-1 text-xs font-bold text-secondary-700">
+                <span>المحافظة</span>
+                <input className="input-base" value={companyModal.province} onChange={(e) => setCompanyModal((c) => ({ ...c, province: e.target.value }))} />
+              </label>
+              <label className="block space-y-1 text-xs font-bold text-secondary-700">
+                <span>المنطقة</span>
+                <input className="input-base" value={companyModal.area} onChange={(e) => setCompanyModal((c) => ({ ...c, area: e.target.value }))} />
+              </label>
+              <label className="block space-y-1 text-xs font-bold text-secondary-700">
+                <span>بريد التواصل</span>
+                <input type="email" className="input-base" value={companyModal.contactEmail} onChange={(e) => setCompanyModal((c) => ({ ...c, contactEmail: e.target.value }))} />
+              </label>
+              <label className="block space-y-1 text-xs font-bold text-secondary-700">
+                <span>سعر صرف الدولار</span>
+                <input type="number" step="0.01" className="input-base" value={companyModal.dollarRate} onChange={(e) => setCompanyModal((c) => ({ ...c, dollarRate: e.target.value }))} />
+              </label>
+              <label className="block space-y-1 text-xs font-bold text-secondary-700 sm:col-span-2">
+                <span>وصف الشركة</span>
+                <textarea rows={2} className="input-base" value={companyModal.description} onChange={(e) => setCompanyModal((c) => ({ ...c, description: e.target.value }))} />
+              </label>
+            </div>
+            <div className="mt-5 flex justify-end gap-2">
+              <button type="button" onClick={() => setCompanyModal(null)} className="btn-secondary text-xs">إلغاء</button>
+              <button type="submit" className="btn-primary text-xs">حفظ البيانات</button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {editingProduct && (
+        <div
+          className="fixed inset-0 z-50 grid place-items-center bg-secondary-900/50 p-4"
+          onMouseDown={(e) => e.target === e.currentTarget && setEditingProduct(null)}
+        >
+          <form onSubmit={saveQuickProduct} className="w-full max-w-md rounded-3xl bg-white p-6 shadow-2xl">
+            <h3 className="text-lg font-black text-secondary-900">تعديل سريع للمنتج</h3>
+            <p className="mt-1 text-xs text-secondary-500">{editingProduct.name}</p>
+            <div className="mt-4 space-y-3">
+              <label className="block space-y-1 text-xs font-bold text-secondary-700">
+                <span>السعر ({editingProduct.currency || 'SYP'})</span>
+                <input
+                  required
+                  type="number"
+                  min="0"
+                  step="any"
+                  className="input-base"
+                  value={editingProduct.price}
+                  onChange={(e) => setEditingProduct((p) => ({ ...p, price: e.target.value }))}
+                />
+              </label>
+              <label className="block space-y-1 text-xs font-bold text-secondary-700">
+                <span>الكمية المتوفرة بالمخزون</span>
+                <input
+                  required
+                  type="number"
+                  min="0"
+                  className="input-base"
+                  value={editingProduct.stockQuantity}
+                  onChange={(e) => setEditingProduct((p) => ({ ...p, stockQuantity: e.target.value }))}
+                />
+              </label>
+              <label className="flex cursor-pointer items-center gap-2 rounded-xl border border-secondary-200 bg-secondary-50 p-3 text-xs font-bold text-secondary-800">
+                <input
+                  type="checkbox"
+                  checked={editingProduct.isActive}
+                  onChange={(e) => setEditingProduct((p) => ({ ...p, isActive: e.target.checked }))}
+                />
+                <span>المنتج ظاهر ومفعّل للزبائن</span>
+              </label>
+            </div>
+            <div className="mt-5 flex justify-end gap-2">
+              <button type="button" onClick={() => setEditingProduct(null)} className="btn-secondary text-xs">إلغاء</button>
+              <button type="submit" className="btn-primary text-xs">حفظ التعديل</button>
+            </div>
+          </form>
+        </div>
+      )}
     </DashboardShell>
   );
 }

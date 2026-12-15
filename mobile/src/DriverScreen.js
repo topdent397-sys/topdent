@@ -38,6 +38,12 @@ export default function DriverScreen() {
   const [filter, setFilter] = useState('all');
   const [liveLocation, setLiveLocation] = useState(null);
   const [trackingOn, setTrackingOn] = useState(false);
+  const [available, setAvailable] = useState(true);
+  const [availabilityBusy, setAvailabilityBusy] = useState(false);
+  const [checkedStops, setCheckedStops] = useState({});
+  const [proofOrder, setProofOrder] = useState(null);
+  const [recipientName, setRecipientName] = useState('');
+  const [deliveryNotes, setDeliveryNotes] = useState('');
   const [loading, setLoading] = useState(false);
   const [initialLoading, setInitialLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -59,6 +65,9 @@ export default function DriverScreen() {
     try {
       const result = await api.get('/orders/driver/assignments');
       setItems(result.orders || result.assignments || []);
+      if (typeof result.driverAvailable === 'boolean') {
+        setAvailable(result.driverAvailable);
+      }
       if (result.driverLocation && !liveLocation) {
         setLiveLocation(result.driverLocation);
       }
@@ -149,16 +158,69 @@ export default function DriverScreen() {
     }
   };
 
-  const update = async (id, action) => {
+  const toggleAvailability = async () => {
+    const next = !available;
+    setAvailabilityBusy(true);
+    try {
+      await api.patch('/mobile/driver/availability', { isAvailable: next });
+      setAvailable(next);
+    } catch (e) {
+      Alert.alert('تعذر تحديث حالة الوردية', errorText(e));
+    } finally {
+      setAvailabilityBusy(false);
+    }
+  };
+
+  const toggleCheckItem = (key) => {
+    setCheckedStops((prev) => ({ ...prev, [key]: !prev[key] }));
+  };
+
+  const openGoogleMaps = (lat, lng, addressLabel) => {
+    const hasCoords = Number.isFinite(Number(lat)) && Number.isFinite(Number(lng)) && Number(lat) !== 0 && Number(lng) !== 0;
+    const url = hasCoords
+      ? `https://www.google.com/maps/dir/?api=1&destination=${Number(lat)},${Number(lng)}&travelmode=driving`
+      : addressLabel
+        ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(addressLabel)}`
+        : null;
+    if (!url) return Alert.alert('لا يوجد موقع', 'إحداثيات أو عنوان الوجهة غير متوفر حالياً.');
+    Linking.openURL(url).catch(() => Alert.alert('تعذر فتح خرائط Google', 'تأكد من تثبيت خرائط Google على جهازك.'));
+  };
+
+  const update = async (id, action, extraBody = {}) => {
     setBusy(true);
     try {
-      await api.post(`/orders/${id}/driver/${action}`, {});
+      await api.post(`/orders/${id}/driver/${action}`, extraBody);
+      if (action === 'accept' && !trackingOn) {
+        toggleTracking().catch(() => {});
+      }
       await load();
     } catch (e) {
       Alert.alert('تعذر تحديث المهمة', errorText(e));
     } finally {
       setBusy(false);
     }
+  };
+
+  const openProofModal = (order) => {
+    setProofOrder(order);
+    setRecipientName(order.customer_name || order.customer?.full_name || '');
+    setDeliveryNotes('');
+  };
+
+  const confirmDeliveryWithProof = async () => {
+    if (!proofOrder) return;
+    if (!recipientName.trim()) {
+      return Alert.alert('اسم المستلم مطلوب', 'اكتب اسم الشخص الذي استلم الطلب لتوثيق التسليم.');
+    }
+    const target = proofOrder;
+    await update(target.id, 'deliver', {
+      recipientName: recipientName.trim(),
+      notes: deliveryNotes.trim() || undefined,
+    });
+    setProofOrder(null);
+    setRecipientName('');
+    setDeliveryNotes('');
+    if (navigationOrder?.id === target.id) closeNavigation();
   };
 
   const beginNavigation = async () => {
@@ -199,14 +261,15 @@ export default function DriverScreen() {
   const runNavigationAction = async () => {
     if (!navigationOrder || !navigationAction) return;
     if (!navigationStarted) return beginNavigation();
-    await update(navigationOrder.id, navigationAction[0]);
-    if (navigationAction[0] === 'deliver') closeNavigation();
-    else {
-      setNavigationOrder((currentOrder) => ({
-        ...currentOrder,
-        status: navigationAction[0] === 'arrive' ? 'arrived' : currentOrder.status,
-      }));
+    if (navigationAction[0] === 'deliver') {
+      openProofModal(navigationOrder);
+      return;
     }
+    await update(navigationOrder.id, navigationAction[0]);
+    setNavigationOrder((currentOrder) => ({
+      ...currentOrder,
+      status: navigationAction[0] === 'arrive' ? 'arrived' : currentOrder.status,
+    }));
   };
 
   useEffect(() => () => {
@@ -282,6 +345,29 @@ export default function DriverScreen() {
       showsVerticalScrollIndicator={false}
       refreshControl={<RefreshControl refreshing={loading} onRefresh={load} tintColor={colors.primary} />}
     >
+      {/* Shift Availability Toggle */}
+      <FadeInView style={[s.shiftCard, !available && s.shiftCardOff]}>
+        <View style={s.shiftLeft}>
+          <View style={[s.shiftDot, { backgroundColor: available ? '#10b981' : '#f59e0b' }]} />
+          <View style={s.flex}>
+            <Text style={s.shiftTitle}>{available ? 'في الوردية — متاح للطلبات' : 'في استراحة — غير متاح حالياً'}</Text>
+            <Text style={s.shiftSub}>
+              {available ? 'تظهر حالتك للإدارة كسائق جاهز لاستلام مهام جديدة.' : 'لن يتم إسناد طلبات جديدة إليك حتى تعود للوردية.'}
+            </Text>
+          </View>
+        </View>
+        <ScalePressable
+          disabled={availabilityBusy}
+          onPress={toggleAvailability}
+          style={[s.shiftBtn, available ? s.shiftBtnPause : s.shiftBtnResume, availabilityBusy && s.disabled]}
+        >
+          <Ionicons name={available ? 'pause-circle-outline' : 'play-circle-outline'} size={17} color={available ? '#b45309' : '#fff'} />
+          <Text style={[s.shiftBtnText, available && s.shiftBtnPauseText]}>
+            {availabilityBusy ? '…' : available ? 'أخذ استراحة' : 'بدء الوردية'}
+          </Text>
+        </ScalePressable>
+      </FadeInView>
+
       {/* Live GPS Hero Card */}
       <FadeInView style={[s.trackingCard, trackingOn && s.trackingCardActive]}>
         <View style={s.trackingTop}>
@@ -400,41 +486,133 @@ export default function DriverScreen() {
                       <Text style={s.whatsappText}>واتساب</Text>
                     </ScalePressable>
                   ) : null}
+                  <ScalePressable
+                    onPress={() => {
+                      const cLoc = route?.customerLocation || order.customer_location || null;
+                      const addr = [order.province || order.customer?.province, order.area, order.address || order.customer?.address].filter(Boolean).join(', ');
+                      openGoogleMaps(cLoc?.lat, cLoc?.lng, addr);
+                    }}
+                    style={s.gmapsBtn}
+                  >
+                    <Ionicons name="map-outline" size={15} color="#1d4ed8" />
+                    <Text style={s.gmapsText}>خرائط Google</Text>
+                  </ScalePressable>
                 </View>
               </View>
 
-              {/* Pickup Stops */}
+              {/* Pickup Stops & Interactive Checklist */}
               {route ? (
                 <View style={s.routeBlock}>
-                  <View style={s.routeMetaRow}>
-                    <Ionicons name="map-outline" size={17} color={colors.primaryDark} />
-                    <Text style={s.routeMeta}>
-                      {route.totalDistanceKm} كم · {route.estimatedDurationMin} دقيقة تقديرية · {route.pickupStops?.length || 1} نقطة استلام
-                    </Text>
-                  </View>
-                  {(route.pickupStops || []).map((stop) => (
-                    <View key={`${stop.merchantId}-${stop.stopNumber}`} style={s.stopRow}>
-                      <Text style={s.stopTitle}>نقطة استلام #{stop.stopNumber}: {stop.companyName}</Text>
-                      {stop.address ? <Text style={s.stopSub}>{stop.address}</Text> : null}
-                      {(stop.items || []).map((it) => (
-                        <Text key={it.productId} style={s.stopItem}>• {it.name} × {it.quantity}</Text>
-                      ))}
-                      <View style={s.contactRow}>
-                        {stop.phone ? (
-                          <ScalePressable onPress={() => openPhone(stop.phone)} style={s.contactBtn}>
-                            <Ionicons name="call-outline" size={15} color="#047857" />
-                            <Text style={s.contactText}>اتصال بالشركة</Text>
-                          </ScalePressable>
-                        ) : null}
-                        {stop.whatsapp ? (
-                          <ScalePressable onPress={() => openWhatsApp(stop.whatsapp)} style={s.whatsappBtn}>
-                            <Ionicons name="logo-whatsapp" size={15} color="#fff" />
-                            <Text style={s.whatsappText}>واتساب</Text>
-                          </ScalePressable>
-                        ) : null}
+                  {(() => {
+                    const allCheckKeys = [];
+                    (route.pickupStops || []).forEach((stop) => {
+                      if (stop.items?.length) {
+                        stop.items.forEach((it) => allCheckKeys.push(`${order.id}-${stop.merchantId}-${it.productId || it.name}`));
+                      } else {
+                        allCheckKeys.push(`${order.id}-stop-${stop.merchantId}-${stop.stopNumber}`);
+                      }
+                    });
+                    const checkedCount = allCheckKeys.filter((k) => checkedStops[k]).length;
+                    return (
+                      <View style={s.routeMetaHeader}>
+                        <View style={s.routeMetaRow}>
+                          <Ionicons name="map-outline" size={17} color={colors.primaryDark} />
+                          <Text style={s.routeMeta}>
+                            {route.totalDistanceKm} كم · {route.estimatedDurationMin} د · {route.pickupStops?.length || 1} نقطة استلام
+                          </Text>
+                        </View>
+                        {allCheckKeys.length > 0 && (
+                          <View style={[s.checkProgressPill, checkedCount === allCheckKeys.length && s.checkProgressDone]}>
+                            <Ionicons
+                              name={checkedCount === allCheckKeys.length ? 'checkmark-done' : 'checkbox-outline'}
+                              size={13}
+                              color={checkedCount === allCheckKeys.length ? '#047857' : colors.primaryDark}
+                            />
+                            <Text style={[s.checkProgressText, checkedCount === allCheckKeys.length && { color: '#047857' }]}>
+                              استُلم {checkedCount}/{allCheckKeys.length}
+                            </Text>
+                          </View>
+                        )}
                       </View>
-                    </View>
-                  ))}
+                    );
+                  })()}
+                  {(route.pickupStops || []).map((stop) => {
+                    const stopKey = `${order.id}-stop-${stop.merchantId}-${stop.stopNumber}`;
+                    return (
+                      <View key={`${stop.merchantId}-${stop.stopNumber}`} style={s.stopRow}>
+                        <View style={s.stopHeaderRow}>
+                          <Text style={s.stopTitle}>نقطة استلام #{stop.stopNumber}: {stop.companyName}</Text>
+                          <ScalePressable
+                            onPress={() => openGoogleMaps(stop.location?.lat ?? stop.lat, stop.location?.lng ?? stop.lng, stop.address || stop.companyName)}
+                            style={s.gmapsMiniBtn}
+                          >
+                            <Ionicons name="navigate-outline" size={13} color="#1d4ed8" />
+                            <Text style={s.gmapsMiniText}>Google Maps</Text>
+                          </ScalePressable>
+                        </View>
+                        {stop.address ? <Text style={s.stopSub}>{stop.address}</Text> : null}
+                        {stop.items?.length ? (
+                          <View style={s.checklistWrap}>
+                            {stop.items.map((it) => {
+                              const itemKey = `${order.id}-${stop.merchantId}-${it.productId || it.name}`;
+                              const done = Boolean(checkedStops[itemKey]);
+                              return (
+                                <Pressable key={itemKey} onPress={() => toggleCheckItem(itemKey)} style={[s.checkItemRow, done && s.checkItemRowDone]}>
+                                  <View style={[s.checkSquare, done && s.checkSquareDone]}>
+                                    {done && <Ionicons name="checkmark" size={12} color="#fff" />}
+                                  </View>
+                                  <Text style={[s.checkItemText, done && s.checkItemTextDone]}>
+                                    {it.name} × {it.quantity}
+                                  </Text>
+                                </Pressable>
+                              );
+                            })}
+                          </View>
+                        ) : (
+                          <Pressable onPress={() => toggleCheckItem(stopKey)} style={[s.checkItemRow, checkedStops[stopKey] && s.checkItemRowDone]}>
+                            <View style={[s.checkSquare, checkedStops[stopKey] && s.checkSquareDone]}>
+                              {checkedStops[stopKey] && <Ionicons name="checkmark" size={12} color="#fff" />}
+                            </View>
+                            <Text style={[s.checkItemText, checkedStops[stopKey] && s.checkItemTextDone]}>تم استلام الطلب من الشركة</Text>
+                          </Pressable>
+                        )}
+                        <View style={s.contactRow}>
+                          {stop.phone ? (
+                            <ScalePressable onPress={() => openPhone(stop.phone)} style={s.contactBtn}>
+                              <Ionicons name="call-outline" size={15} color="#047857" />
+                              <Text style={s.contactText}>اتصال بالشركة</Text>
+                            </ScalePressable>
+                          ) : null}
+                          {stop.whatsapp ? (
+                            <ScalePressable onPress={() => openWhatsApp(stop.whatsapp)} style={s.whatsappBtn}>
+                              <Ionicons name="logo-whatsapp" size={15} color="#fff" />
+                              <Text style={s.whatsappText}>واتساب</Text>
+                            </ScalePressable>
+                          ) : null}
+                        </View>
+                      </View>
+                    );
+                  })}
+                </View>
+              ) : order.items?.length ? (
+                <View style={s.routeBlock}>
+                  <Text style={s.stopTitle}>قائمة تحقق محتويات الطلب</Text>
+                  <View style={s.checklistWrap}>
+                    {order.items.map((it) => {
+                      const itemKey = `${order.id}-item-${it.id || it.product_id || it.product_name}`;
+                      const done = Boolean(checkedStops[itemKey]);
+                      return (
+                        <Pressable key={itemKey} onPress={() => toggleCheckItem(itemKey)} style={[s.checkItemRow, done && s.checkItemRowDone]}>
+                          <View style={[s.checkSquare, done && s.checkSquareDone]}>
+                            {done && <Ionicons name="checkmark" size={12} color="#fff" />}
+                          </View>
+                          <Text style={[s.checkItemText, done && s.checkItemTextDone]}>
+                            {it.product_name || it.name} × {it.quantity}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
                 </View>
               ) : null}
 
@@ -447,7 +625,11 @@ export default function DriverScreen() {
                       {action[0] === 'accept' ? 'فتح الملاحة واستلام الطلب' : `فتح الملاحة — ${action[1]}`}
                     </Text>
                   </ScalePressable>
-                  <ScalePressable disabled={busy} onPress={() => update(order.id, action[0])} style={[s.directAdvanceBtn, busy && s.disabled]}>
+                  <ScalePressable
+                    disabled={busy}
+                    onPress={() => (action[0] === 'deliver' ? openProofModal(order) : update(order.id, action[0]))}
+                    style={[s.directAdvanceBtn, busy && s.disabled]}
+                  >
                     <Ionicons name="checkmark-circle-outline" size={18} color={colors.primaryDark} />
                     <Text style={s.directAdvanceText}>{action[1]} (تأكيد مباشر)</Text>
                   </ScalePressable>
@@ -526,6 +708,44 @@ export default function DriverScreen() {
         </View>
       )}
 
+      {/* Proof of Delivery Modal */}
+      <Modal visible={Boolean(proofOrder)} transparent animationType="slide" onRequestClose={() => setProofOrder(null)}>
+        <View style={s.issueOverlay}>
+          <View style={s.issueSheet}>
+            <Text style={s.issueTitle}>توثيق تسليم الطلب {proofOrder?.order_number}</Text>
+            <Text style={[s.trackingSub, { marginTop: 4, marginBottom: 12 }]}>
+              سجّل اسم المستلم وأي ملاحظة لتأكيد إتمام التسليم بنجاح.
+            </Text>
+            <Text style={s.proofLabel}>اسم المستلم *</Text>
+            <TextInput
+              value={recipientName}
+              onChangeText={setRecipientName}
+              placeholder="مثال: د. أحمد محمد أو موظف الاستقبال"
+              placeholderTextColor={colors.muted}
+              style={[s.messageInput, { minHeight: 46, marginBottom: 10 }]}
+            />
+            <Text style={s.proofLabel}>ملاحظات التسليم (اختياري)</Text>
+            <TextInput
+              value={deliveryNotes}
+              onChangeText={setDeliveryNotes}
+              placeholder="مثال: تم التسليم في العيادة وبحالة ممتازة…"
+              placeholderTextColor={colors.muted}
+              multiline
+              style={s.messageInput}
+            />
+            <View style={{ flexDirection: 'row-reverse', gap: 8, marginTop: 14 }}>
+              <ScalePressable disabled={busy} onPress={confirmDeliveryWithProof} style={[s.navPrimaryBtn, { flex: 1 }, busy && s.disabled]}>
+                <Ionicons name="checkmark-circle-outline" size={18} color="#fff" />
+                <Text style={s.buttonText}>{busy ? 'جارٍ التأكيد…' : 'تأكيد التسليم'}</Text>
+              </ScalePressable>
+              <ScalePressable onPress={() => setProofOrder(null)} style={[s.directAdvanceBtn, { paddingHorizontal: 18 }]}>
+                <Text style={s.directAdvanceText}>إلغاء</Text>
+              </ScalePressable>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
       {/* Delivery Issue Modal */}
       <Modal visible={Boolean(issueOrder)} transparent animationType="slide" onRequestClose={() => setIssueOrder(null)}>
         <View style={s.issueOverlay}>
@@ -603,6 +823,17 @@ export default function DriverScreen() {
                 </Pressable>
                 {actionsOrderId === navigationOrder.id ? (
                   <View style={s.navigationActions}>
+                    <Pressable
+                      onPress={() => {
+                        const cLoc = navigationRoute?.customerLocation || navigationOrder.customer_location || null;
+                        const addr = [navigationOrder.province || navigationOrder.customer?.province, navigationOrder.area, navigationOrder.address || navigationOrder.customer?.address].filter(Boolean).join(', ');
+                        openGoogleMaps(cLoc?.lat, cLoc?.lng, addr);
+                      }}
+                      style={s.navActionRow}
+                    >
+                      <Ionicons name="map-outline" size={19} color="#1d4ed8" />
+                      <Text style={s.gmapsText}>فتح في خرائط Google</Text>
+                    </Pressable>
                     <Pressable disabled={busy} onPress={() => notifyCompany(navigationOrder.id)} style={s.navActionRow}>
                       <Ionicons name="notifications-outline" size={19} color={colors.primary} />
                       <Text style={s.secondaryBtnText}>إشعار الشركات</Text>
@@ -812,4 +1043,90 @@ const s = StyleSheet.create({
   navActionRow: { flexDirection: 'row-reverse', alignItems: 'center', gap: 8, paddingVertical: 10, paddingHorizontal: 10, borderBottomWidth: 1, borderBottomColor: '#e2e8f0' },
   navigationStartBtn: { flexDirection: 'row-reverse', alignItems: 'center', justifyContent: 'center', gap: 8, backgroundColor: '#dc2626', paddingVertical: 15, borderRadius: 15, marginTop: 5 },
   navigationMessage: { marginTop: 8, gap: 8 },
+  shiftCard: {
+    flexDirection: 'row-reverse',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+    backgroundColor: '#ecfdf5',
+    borderWidth: 1,
+    borderColor: '#a7f3d0',
+    borderRadius: 16,
+    padding: 13,
+    marginBottom: 12,
+  },
+  shiftCardOff: { backgroundColor: '#fffbeb', borderColor: '#fde68a' },
+  shiftLeft: { flex: 1, flexDirection: 'row-reverse', alignItems: 'center', gap: 10 },
+  shiftDot: { width: 10, height: 10, borderRadius: 5 },
+  shiftTitle: { color: colors.ink, fontSize: 13.5, fontWeight: '900', textAlign: 'right' },
+  shiftSub: { color: colors.muted, fontSize: 11.5, textAlign: 'right', marginTop: 2, lineHeight: 16 },
+  shiftBtn: { flexDirection: 'row-reverse', alignItems: 'center', gap: 5, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 11 },
+  shiftBtnPause: { backgroundColor: '#fef3c7', borderWidth: 1, borderColor: '#fcd34d' },
+  shiftBtnResume: { backgroundColor: '#059669' },
+  shiftBtnText: { color: '#fff', fontSize: 12, fontWeight: '800' },
+  shiftBtnPauseText: { color: '#b45309' },
+  gmapsBtn: {
+    flexDirection: 'row-reverse',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: '#eff6ff',
+    borderWidth: 1,
+    borderColor: '#bfdbfe',
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+  },
+  gmapsText: { color: '#1d4ed8', fontSize: 12, fontWeight: '800' },
+  gmapsMiniBtn: {
+    flexDirection: 'row-reverse',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: '#eff6ff',
+    borderWidth: 1,
+    borderColor: '#bfdbfe',
+    borderRadius: 8,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+  },
+  gmapsMiniText: { color: '#1d4ed8', fontSize: 11, fontWeight: '800' },
+  routeMetaHeader: { flexDirection: 'row-reverse', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 6, marginBottom: 8 },
+  checkProgressPill: {
+    flexDirection: 'row-reverse',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: '#eff6ff',
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: 99,
+  },
+  checkProgressDone: { backgroundColor: '#ecfdf5' },
+  checkProgressText: { color: colors.primaryDark, fontSize: 11, fontWeight: '800' },
+  stopHeaderRow: { flexDirection: 'row-reverse', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 4 },
+  checklistWrap: { marginTop: 6, marginBottom: 6, gap: 6 },
+  checkItemRow: {
+    flexDirection: 'row-reverse',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: '#fff',
+    borderWidth: 1,
+    borderColor: '#e2e8f0',
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+  },
+  checkItemRowDone: { backgroundColor: '#f0fdf4', borderColor: '#bbf7d0' },
+  checkSquare: {
+    width: 19,
+    height: 19,
+    borderRadius: 6,
+    borderWidth: 1.5,
+    borderColor: '#94a3b8',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#fff',
+  },
+  checkSquareDone: { backgroundColor: '#10b981', borderColor: '#10b981' },
+  checkItemText: { flex: 1, color: colors.ink, fontSize: 12.5, fontWeight: '700', textAlign: 'right' },
+  checkItemTextDone: { color: '#047857', textDecorationLine: 'line-through' },
+  proofLabel: { color: colors.ink, fontSize: 12.5, fontWeight: '800', textAlign: 'right', marginBottom: 5 },
 });
