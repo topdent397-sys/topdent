@@ -1,17 +1,12 @@
 import '@/styles/globals.css';
-import Header from '@/components/Header';
-import Footer from '@/components/Footer';
-import MobileNav from '@/components/MobileNav';
 import AppProviders from '@/components/AppProviders';
 import { Toaster } from 'react-hot-toast';
 
 export const metadata = {
-  title: 'TopDent | منصة أدوات طب الأسنان',
-  description: 'منصة عربية متخصصة لشراء وبيع واستئجار أدوات ومنتجات طب الأسنان.',
-  keywords: ['طب الأسنان', 'أدوات الأسنان', 'منتجات أسنان', 'TopDent'],
-  robots: 'index, follow',
-  icons: { icon: '/brand/favicon.png', apple: '/brand/logo-mark.png' },
-  openGraph: { title: 'TopDent | منصة أدوات طب الأسنان', description: 'سوق موثوق لشراء وبيع واستئجار أدوات ومنتجات طب الأسنان.', type: 'website', locale: 'ar_SA' }
+  title: 'TopDent Admin | لوحة تحكم إدارة المنصة',
+  description: 'بوابة الإدارة الخاصة بمنصة TopDent — مخصصة لمديري المنصة فقط.',
+  robots: 'noindex, nofollow',
+  icons: { icon: '/brand/favicon.png', apple: '/brand/logo-mark.png' }
 };
 
 export const viewport = { width: 'device-width', initialScale: 1 };
@@ -19,13 +14,23 @@ export const viewport = { width: 'device-width', initialScale: 1 };
 export default function RootLayout({ children }) {
   return (
     <html lang="ar" dir="rtl">
-      <body className="bg-white">
+      <body className="min-h-screen bg-secondary-50 text-secondary-900 antialiased">
         <AppProviders>
-          <Header />
-          <main className="min-h-screen pb-20 lg:pb-0">{children}</main>
-          <Footer />
-          <MobileNav />
-          <Toaster position="top-center" toastOptions={{ duration: 3500 }} />
+          <main className="min-h-screen">{children}</main>
+          <Toaster
+            position="top-center"
+            toastOptions={{
+              duration: 3500,
+              style: {
+                borderRadius: '14px',
+                background: '#0f172a',
+                color: '#ffffff',
+                fontWeight: 700,
+                fontSize: '14px',
+                padding: '12px 18px',
+              },
+            }}
+          />
         </AppProviders>
       </body>
     </html>
