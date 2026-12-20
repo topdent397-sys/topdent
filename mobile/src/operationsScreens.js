@@ -7,7 +7,7 @@ import { BrandMark } from './brand';
 import { ProvinceSelect } from './ui';
 import { colors as C, shadow, softShadow, statusPalette } from './theme';
 import { FadeInView, ScalePressable, SkeletonBox } from './motion';
-import { imageUrls } from './domain.cjs';
+import { formatNumber, imageUrls } from './domain.cjs';
 
 const STATUS_LABELS = {
   new: 'جديد',
@@ -26,7 +26,7 @@ const STATUS_LABELS = {
   inactive: 'غير فعال',
 };
 
-const money = (value, currency = 'SYP') => `${Number(value ?? 0).toLocaleString('ar-SY')} ${currency === 'USD' ? '$' : 'ل.س'}`;
+const money = (value, currency = 'SYP') => `${formatNumber(value)} ${currency === 'USD' ? '$' : 'ل.س'}`;
 
 function Btn({ title, icon, onPress, secondary = false, danger = false, disabled = false }) {
   return (

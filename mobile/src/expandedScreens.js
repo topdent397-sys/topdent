@@ -4,12 +4,12 @@ import { useFocusEffect } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
 import api, { errorText } from './api';
 import { BrandMark } from './brand';
-import { accessFor } from './domain.cjs';
+import { accessFor, formatNumber } from './domain.cjs';
 import { ProvinceSelect } from './ui';
 import { colors, shadow, softShadow } from './theme';
 import { FadeInView, ScalePressable, SkeletonBox } from './motion';
 
-const money = (value, currency = 'SYP') => `${Number(value || 0).toLocaleString('ar-SY')} ${currency === 'USD' ? '$' : 'ل.س'}`;
+const money = (value, currency = 'SYP') => `${formatNumber(value)} ${currency === 'USD' ? '$' : 'ل.س'}`;
 const imageOf = (value) => value?.image_url || value?.imageUrl || value?.url || (typeof value === 'string' ? value : null);
 
 function Button({ title, icon, onPress, secondary = false, danger = false, disabled = false }) {

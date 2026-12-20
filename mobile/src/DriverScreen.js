@@ -7,6 +7,7 @@ import api, { errorText } from './api';
 import { colors, shadow, softShadow, statusPalette } from './theme';
 import { FadeInView, PulseDot, ScalePressable, SkeletonBox } from './motion';
 import { formatCoords, MapboxRouteMap } from './MapboxView';
+import { formatNumber } from './domain.cjs';
 
 const STATUS_LABELS = {
   assigned_to_driver: 'بانتظار استلام المهمة',
@@ -518,7 +519,7 @@ export default function DriverScreen() {
                         <View style={s.routeMetaRow}>
                           <Ionicons name="map-outline" size={17} color={colors.primaryDark} />
                           <Text style={s.routeMeta}>
-                            {route.totalDistanceKm} كم · {route.estimatedDurationMin} د · {route.pickupStops?.length || 1} نقطة استلام
+                            {formatNumber(route.totalDistanceKm, { maximumFractionDigits: 1 })} كم · {formatNumber(route.estimatedDurationMin)} د · {formatNumber(route.pickupStops?.length || 1)} نقطة استلام
                           </Text>
                         </View>
                         {allCheckKeys.length > 0 && (
@@ -529,7 +530,7 @@ export default function DriverScreen() {
                               color={checkedCount === allCheckKeys.length ? '#047857' : colors.primaryDark}
                             />
                             <Text style={[s.checkProgressText, checkedCount === allCheckKeys.length && { color: '#047857' }]}>
-                              استُلم {checkedCount}/{allCheckKeys.length}
+                              استُلم {formatNumber(checkedCount)}/{formatNumber(allCheckKeys.length)}
                             </Text>
                           </View>
                         )}
@@ -541,7 +542,7 @@ export default function DriverScreen() {
                     return (
                       <View key={`${stop.merchantId}-${stop.stopNumber}`} style={s.stopRow}>
                         <View style={s.stopHeaderRow}>
-                          <Text style={s.stopTitle}>نقطة استلام #{stop.stopNumber}: {stop.companyName}</Text>
+                          <Text style={s.stopTitle}>نقطة استلام #{formatNumber(stop.stopNumber)}: {stop.companyName}</Text>
                           <ScalePressable
                             onPress={() => openGoogleMaps(stop.location?.lat ?? stop.lat, stop.location?.lng ?? stop.lng, stop.address || stop.companyName)}
                             style={s.gmapsMiniBtn}
@@ -562,7 +563,7 @@ export default function DriverScreen() {
                                     {done && <Ionicons name="checkmark" size={12} color="#fff" />}
                                   </View>
                                   <Text style={[s.checkItemText, done && s.checkItemTextDone]}>
-                                    {it.name} × {it.quantity}
+                                    {it.name} × {formatNumber(it.quantity)}
                                   </Text>
                                 </Pressable>
                               );
@@ -607,7 +608,7 @@ export default function DriverScreen() {
                             {done && <Ionicons name="checkmark" size={12} color="#fff" />}
                           </View>
                           <Text style={[s.checkItemText, done && s.checkItemTextDone]}>
-                            {it.product_name || it.name} × {it.quantity}
+                            {it.product_name || it.name} × {formatNumber(it.quantity)}
                           </Text>
                         </Pressable>
                       );

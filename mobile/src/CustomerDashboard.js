@@ -5,7 +5,7 @@ import { Ionicons } from '@expo/vector-icons';
 import api, { errorText } from './api';
 import { colors, shadow, softShadow, statusPalette } from './theme';
 import { FadeInView, PulseDot, ScalePressable, SkeletonBox } from './motion';
-import { imageUrls, orderBucket } from './domain.cjs';
+import { formatNumber, imageUrls, orderBucket } from './domain.cjs';
 import { MapboxRouteMap } from './MapboxView';
 
 const STATUS_LABELS = {
@@ -119,7 +119,7 @@ export default function CustomerDashboard({ navigation }) {
             <View style={[s.kpiIcon, { backgroundColor: bg }]}>
               <Ionicons name={icon} size={18} color={tint} />
             </View>
-            <Text style={s.kpiValue}>{val}</Text>
+            <Text style={s.kpiValue}>{formatNumber(val)}</Text>
             <Text style={s.kpiLabel}>{label}</Text>
           </View>
         ))}
@@ -147,7 +147,7 @@ export default function CustomerDashboard({ navigation }) {
               <Text style={[s.tabText, active && s.tabTextActive]}>{label}</Text>
               {count > 0 && (
                 <View style={[s.tabBadge, active && s.tabBadgeActive]}>
-                  <Text style={[s.tabBadgeText, active && s.tabBadgeTextActive]}>{count}</Text>
+                  <Text style={[s.tabBadgeText, active && s.tabBadgeTextActive]}>{formatNumber(count)}</Text>
                 </View>
               )}
             </ScalePressable>
@@ -187,7 +187,7 @@ export default function CustomerDashboard({ navigation }) {
                     </View>
                   </View>
                   <Text style={s.price}>
-                    {Number(item.price ?? item.total ?? 0).toLocaleString('ar-SY')} {item.currency === 'USD' ? '$' : 'ل.س'}
+                    {formatNumber(item.price ?? item.total ?? 0)} {item.currency === 'USD' ? '$' : 'ل.س'}
                   </Text>
                 </View>
               </View>

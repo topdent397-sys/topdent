@@ -5,6 +5,7 @@ import * as Location from 'expo-location';
 import { Ionicons } from '@expo/vector-icons';
 import api, { errorText } from './api';
 import { colors as C, shadow } from './theme';
+import { formatNumber, mapboxLocationDetails } from './domain.cjs';
 
 const DEFAULT_CENTER = { lat: 33.5138, lng: 36.2765 };
 let cachedMapConfig = null;
@@ -34,7 +35,8 @@ export async function fetchMapConfig(force = false) {
 
 export function formatCoords(loc) {
   if (!loc || !Number.isFinite(Number(loc.lat)) || !Number.isFinite(Number(loc.lng))) return '';
-  return `${Number(loc.lat).toFixed(6)}, ${Number(loc.lng).toFixed(6)}`;
+  const coordinates = { minimumFractionDigits: 6, maximumFractionDigits: 6, useGrouping: false };
+  return `${formatNumber(loc.lat, coordinates)}, ${formatNumber(loc.lng, coordinates)}`;
 }
 
 async function resolveAddress(lat, lng, accessToken = '') {
@@ -72,17 +74,22 @@ async function resolveLocationDetails(lat, lng, accessToken = '') {
       if (res.ok) {
         const json = await res.json();
         const feature = json?.features?.[0];
-        const region = (feature?.context || []).find((item) => item.id?.startsWith('region'));
-        const place = (feature?.context || []).find((item) => item.id?.startsWith('place'));
-        const area = (feature?.context || []).find((item) => /^(locality|district|neighborhood|postcode)/.test(item.id || ''));
-        return { address: feature?.place_name || formatCoords({ lat, lng }), province: region?.text || place?.text || null, area: area?.text || null };
+        return mapboxLocationDetails(feature, lat, lng);
       }
     } catch {}
   }
   try {
     const places = await Location.reverseGeocodeAsync({ latitude: lat, longitude: lng });
     const first = places?.[0];
-    if (first) return { address: [first.street, first.district, first.city, first.region].filter(Boolean).join('، ') || formatCoords({ lat, lng }), province: first.region || first.city || null, area: first.district || first.subregion || first.city || null };
+    if (first) {
+      const province = first.region || first.subregion || first.city || null;
+      const area = first.district || first.city || first.subregion || null;
+      const address = [first.name, first.street, first.streetNumber, first.district, first.city, first.subregion, first.region]
+        .filter(Boolean)
+        .filter((part, index, parts) => parts.indexOf(part) === index)
+        .join('، ');
+      return { address: address || formatCoords({ lat, lng }), province, area };
+    }
   } catch {}
   return { address: formatCoords({ lat, lng }), province: null, area: null };
 }
@@ -587,7 +594,7 @@ export function MapboxPickerModal({ visible, initialLocation, title = 'تحدي�
   }, [visible, initialLocation]);
 
   useEffect(() => {
-    if (!visible || !config?.accessToken || !selected?.lat || !selected?.lng) return;
+    if (!visible || !config?.accessToken || !Number.isFinite(Number(selected?.lat)) || !Number.isFinite(Number(selected?.lng))) return;
     if (geocodeTimer.current) clearTimeout(geocodeTimer.current);
     geocodeTimer.current = setTimeout(async () => {
       const addr = await resolveAddress(Number(selected.lat), Number(selected.lng), config.accessToken);
@@ -673,7 +680,7 @@ export function MapboxPickerModal({ visible, initialLocation, title = 'تحدي�
     setBusy(true);
     try {
       const details = await resolveLocationDetails(Number(selected.lat), Number(selected.lng), config?.accessToken || '');
-      onConfirm({ lat: Number(selected.lat), lng: Number(selected.lng), address: liveAddress || details.address, province: details.province || selected.province || null, area: details.area || selected.area || null });
+      onConfirm({ lat: Number(selected.lat), lng: Number(selected.lng), address: details.address || liveAddress || formatCoords(selected), province: details.province || selected.province || null, area: details.area || selected.area || null });
     } finally {
       setBusy(false);
     }
@@ -843,12 +850,12 @@ export function MapboxRouteMap({ route, liveDriverLocation = null, height = 260,
       <View style={s.fallbackRouteCard}>
         <View style={s.fallbackHeader}>
           <Ionicons name="navigate-circle-outline" size={22} color={C.primary} />
-          <Text style={s.fallbackTitle}>ملخص المسار ({route.totalDistanceKm} كم)</Text>
+          <Text style={s.fallbackTitle}>ملخص المسار ({formatNumber(route.totalDistanceKm, { maximumFractionDigits: 1 })} كم)</Text>
         </View>
         <Text style={s.fallbackHint}>أضف MAPBOX_ACCESS_TOKEN في متغيرات السيرفر لعرض الخريطة التفاعلية.</Text>
         {(route.pickupStops || []).map((stop) => (
           <Text key={`${stop.merchantId}-${stop.stopNumber}`} style={s.stopLine}>
-            • نقطة استلام {stop.stopNumber}: {stop.companyName} ({formatCoords(stop)})
+            • نقطة استلام {formatNumber(stop.stopNumber)}: {stop.companyName} ({formatCoords(stop)})
           </Text>
         ))}
         {route.customerDestination && (

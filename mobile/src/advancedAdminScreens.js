@@ -3,6 +3,7 @@ import { Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 
 import { useFocusEffect } from '@react-navigation/native';
 import api, { errorText } from './api';
 import { LocationPickerCard } from './MapboxView';
+import { formatNumber } from './domain.cjs';
 
 const C = { primary: '#2563eb', dark: '#1d4ed8', ink: '#172033', muted: '#64748b', bg: '#f1f5f9', card: '#fff', border: '#dbe4ea', danger: '#b91c1c', success: '#1d4ed8' };
 function Btn({ title, onPress, secondary = false, danger = false, disabled = false }) { return <Pressable disabled={disabled} onPress={onPress} style={[s.btn, secondary && s.secondary, danger && s.danger, disabled && s.disabled]}><Text style={[s.btnText, secondary && s.secondaryText, danger && s.dangerText]}>{title}</Text></Pressable>; }
@@ -11,7 +12,7 @@ function Card({ children }) { return <View style={s.card}>{children}</View>; }
 const tabs = [['offers', 'العروض'], ['discounts', 'الخصومات'], ['banners', 'البانرات'], ['delivery', 'التوصيل'], ['collections', 'التحصيلات'], ['rentals', 'الإيجارات']];
 const empty = { title: '', description: '', imageUrl: '', linkUrl: '', code: '', discountPercentage: '', discountAmount: '', minOrderAmount: '0', speed: 'normal', sameProvince: '0', otherProvince: '0', status: 'pending_review', managerNote: '', returnCondition: '' };
 const label = (v) => ({ new: 'جديد', pending_review: 'قيد المراجعة', approved: 'معتمد', rejected: 'مرفوض', ready: 'جاهز', active: 'فعال', returned: 'مُعاد', closed: 'مغلق', cancelled: 'ملغى', confirmed: 'مؤكد' }[v] || v || '—');
-const money = (v, c = 'SYP') => `${Number(v || 0).toLocaleString('ar-SY')} ${c === 'USD' ? '$' : 'ل.س'}`;
+const money = (v, c = 'SYP') => `${formatNumber(v)} ${c === 'USD' ? '$' : 'ل.س'}`;
 export function AdvancedAdminScreen({ route }) {
   const [active, setActive] = useState(route?.params?.section || 'offers');
   const [form, setForm] = useState(empty);

@@ -6,6 +6,7 @@ import api, { errorText } from './api';
 import { colors as C, shadow, softShadow, statusPalette } from './theme';
 import { FadeInView, PulseDot, ScalePressable } from './motion';
 import { formatCoords, MapboxRouteMap } from './MapboxView';
+import { formatNumber } from './domain.cjs';
 
 const STATUS_OPTIONS = [
   ['pending_review', 'قيد المراجعة'],
@@ -59,7 +60,7 @@ function Card({ children, delay = 0 }) {
   return <FadeInView delay={delay} style={s.card}>{children}</FadeInView>;
 }
 
-const money = (v, c = 'SYP') => `${Number(v || 0).toLocaleString('ar-SY')} ${c === 'USD' ? '$' : 'ل.س'}`;
+const money = (v, c = 'SYP') => `${formatNumber(v)} ${c === 'USD' ? '$' : 'ل.س'}`;
 
 export function OrderDetailScreen({ route }) {
   const [data, setData] = useState(null);

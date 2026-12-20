@@ -5,12 +5,12 @@ import { Ionicons } from '@expo/vector-icons';
 import api, { errorText } from './api';
 import { colors as C, shadow, softShadow } from './theme';
 import { FadeInView, ScalePressable, SkeletonBox } from './motion';
-import { imageUrls, totalsByCurrency } from './domain.cjs';
+import { formatNumber, imageUrls, totalsByCurrency } from './domain.cjs';
 import { TopBar } from './ui';
 import { BrandMark } from './brand';
 import { LocationPickerCard, MapboxRouteMap } from './MapboxView';
 
-const money = (value, currency = 'SYP') => `${Number(value ?? 0).toLocaleString('ar-SY')} ${currency === 'USD' ? '$' : 'ل.س'}`;
+const money = (value, currency = 'SYP') => `${formatNumber(value)} ${currency === 'USD' ? '$' : 'ل.س'}`;
 
 function Btn({ title, icon, onPress, disabled, secondary = false, loading = false, style }) {
   return (
@@ -48,18 +48,6 @@ function Field({ label, value, onChangeText, multiline = false, keyboardType = '
         returnKeyType={onSubmitEditing ? 'search' : 'default'}
         style={[s.input, multiline && s.multiline, focused && s.inputFocused]}
       />
-    </View>
-  );
-}
-
-function LocationValue({ label, value, placeholder }) {
-  return (
-    <View style={s.field}>
-      <Text style={s.label}>{label}</Text>
-      <View style={[s.locationValue, !value && s.locationValueEmpty]}>
-        <Ionicons name={value ? 'checkmark-circle' : 'location-outline'} size={17} color={value ? '#059669' : C.muted} />
-        <Text style={[s.locationValueText, !value && { color: C.muted }]}>{value || placeholder}</Text>
-      </View>
     </View>
   );
 }
@@ -159,7 +147,7 @@ export function ProductCard({ product, onPress, catalog = false }) {
         <View style={s.stockRow}>
           <View style={[s.stockDot, { backgroundColor: inStock ? '#10b981' : '#ef4444' }]} />
           <Text numberOfLines={1} style={[s.muted, catalog && s.catalogProductStock]}>
-            {inStock ? `متوفر (${product.stock_quantity})` : 'نفد المخزون'}
+            {inStock ? `متوفر (${formatNumber(product.stock_quantity)})` : 'نفد المخزون'}
           </Text>
         </View>
       </View>
@@ -185,7 +173,7 @@ export function CompanyStrip({ companies = [], selectedCompanyId = '', includeAl
       <View style={[s.companyLogoWrap, selected && s.companyLogoWrapSelected]}>
         {company?.logo_url ? <Image source={{ uri: company.logo_url }} style={s.companyLogo} /> : <Ionicons name="business-outline" size={22} color={selected ? C.primary : C.muted} />}
       </View>
-      <Text numberOfLines={1} style={[s.companyName, selected && s.companyNameSelected]}>{label}</Text>
+      <Text style={[s.companyName, selected && s.companyNameSelected]}>{label}</Text>
     </ScalePressable>
   );
 
@@ -193,7 +181,7 @@ export function CompanyStrip({ companies = [], selectedCompanyId = '', includeAl
     <View style={s.companySection}>
       <View style={s.companyHeader}>
         <Text style={s.companyHeading}>{title}</Text>
-        <Text style={s.companyCount}>{companies.length} شركة</Text>
+        <Text style={s.companyCount}>{formatNumber(companies.length)} شركة</Text>
       </View>
       <ScrollView style={s.companyScroller} horizontal showsHorizontalScrollIndicator={false} nestedScrollEnabled directionalLockEnabled contentContainerStyle={s.companyStrip}>
         {includeAll && renderCompany(null, 'all', !selectedCompanyId, () => onSelect?.(null), 'كل الشركات')}
@@ -400,7 +388,7 @@ export function CommerceProducts({ navigation, route }) {
         <View style={s.resultsHeading}>
           <View>
             <Text style={s.resultsTitle}>المنتجات المتاحة</Text>
-            <Text style={s.resultsCount}>{products.length} نتيجة ظاهرة</Text>
+            <Text style={s.resultsCount}>{formatNumber(products.length)} نتيجة ظاهرة</Text>
           </View>
           <View style={s.resultsIcon}>
             <Ionicons name="cube-outline" size={20} color={C.primary} />
@@ -646,7 +634,7 @@ export function CommerceProduct({ route, navigation }) {
           <ScalePressable disabled={qty <= 1} onPress={() => setQty((q) => q - 1)} style={[s.stepperBtn, qty <= 1 && s.disabled]}>
             <Ionicons name="remove" size={18} color={C.primaryDark} />
           </ScalePressable>
-          <Text style={s.quantity}>{qty}</Text>
+          <Text style={s.quantity}>{formatNumber(qty)}</Text>
           <ScalePressable disabled={qty >= stock} onPress={() => setQty((q) => q + 1)} style={[s.stepperBtn, qty >= stock && s.disabled]}>
             <Ionicons name="add" size={18} color={C.primaryDark} />
           </ScalePressable>
@@ -769,7 +757,7 @@ export function CommerceCart({ navigation }) {
             <ScalePressable disabled={busy} onPress={() => change(item, -1)} style={s.stepperBtn}>
               <Ionicons name="remove" size={17} color={C.primaryDark} />
             </ScalePressable>
-            <Text style={s.quantity}>{item.quantity}</Text>
+            <Text style={s.quantity}>{formatNumber(item.quantity)}</Text>
             <ScalePressable disabled={busy || item.quantity >= maxStock} onPress={() => change(item, 1)} style={[s.stepperBtn, item.quantity >= maxStock && s.disabled]}>
               <Ionicons name="add" size={17} color={C.primaryDark} />
             </ScalePressable>
@@ -791,7 +779,7 @@ export function CommerceCart({ navigation }) {
         <Text style={s.title}>سلة الشراء</Text>
         {totalCount > 0 && (
           <View style={s.cartCountPill}>
-            <Text style={s.cartCountText}>{totalCount} قطعة</Text>
+            <Text style={s.cartCountText}>{formatNumber(totalCount)} قطعة</Text>
           </View>
         )}
       </View>
@@ -844,8 +832,8 @@ export function CommerceCart({ navigation }) {
               {quote?.route && (
                 <View style={s.routeSummary}>
                   <Text style={s.label}>تفاصيل مسار الشحن الإجمالي</Text>
-                  <Text style={s.detail}>نقاط الاستلام: {quote.route.pickupStops?.length || 1} · المسافة: {quote.route.totalDistanceKm} كم</Text>
-                  <Text style={s.detail}>الوقت التقديري: {quote.route.estimatedDurationMin} دقيقة · التعرفة: {money(quote.route.pricePerKm)} / كم</Text>
+                  <Text style={s.detail}>نقاط الاستلام: {formatNumber(quote.route.pickupStops?.length || 1)} · المسافة: {formatNumber(quote.route.totalDistanceKm)} كم</Text>
+                  <Text style={s.detail}>الوقت التقديري: {formatNumber(quote.route.estimatedDurationMin)} دقيقة · التعرفة: {money(quote.route.pricePerKm)} / كم</Text>
                   <Text style={s.price}>تكلفة الشحن: {money(quote.deliveryCost)}</Text>
                   <Text style={s.bigPrice}>الإجمالي مع الشحن: {money(quote.total)}</Text>
                   <MapboxRouteMap route={quote.route} height={220} />
@@ -950,10 +938,12 @@ export function CommerceCheckout({ navigation, route }) {
     if (form.customerName.trim().length < 6 || !/^\+?\d{7,25}$/.test(form.customerPhone)) {
       return Alert.alert('راجع البيانات', 'أدخل الاسم الكامل ورقم هاتف صالحاً.');
     }
-    if (!form.province || form.area.trim().length < 2 || form.address.trim().length < 5) {
-      return Alert.alert('حدد موقع التوصيل', 'يجب اختيار موقعك على الخريطة لاستخراج المحافظة والمنطقة والعنوان تلقائياً.');
+    if (!customerLocation || !Number.isFinite(Number(customerLocation.lat)) || !Number.isFinite(Number(customerLocation.lng))) {
+      return Alert.alert('موقع التوصيل مطلوب', 'حدد موقعك عبر GPS أو الخريطة لحساب تكلفة الشحن.');
     }
-    if (!customerLocation) return Alert.alert('موقع التوصيل مطلوب', 'حدد موقعك عبر GPS أو الخريطة لحساب تكلفة الشحن.');
+    if (form.province.trim().length < 2 || form.area.trim().length < 2 || form.address.trim().length < 5) {
+      return Alert.alert('أكمل بيانات العنوان', 'تم حفظ إحداثيات موقعك. أدخل المحافظة والمنطقة والعنوان التفصيلي يدوياً إذا لم تُستخرج تلقائياً من الخريطة.');
+    }
     if (form.deliverySpeed === 'very_urgent' && !form.deliveryTimeSlot.trim()) {
       return Alert.alert('وقت التسليم مطلوب', 'حدد الوقت المناسب للتوصيل الفوري.');
     }
@@ -1026,9 +1016,10 @@ export function CommerceCheckout({ navigation, route }) {
           }}
         />
         <View style={s.locationSummary}>
-          <LocationValue label="المحافظة" value={form.province} placeholder="ستظهر بعد تحديد الموقع" />
-          <LocationValue label="المنطقة" value={form.area} placeholder="ستظهر بعد تحديد الموقع" />
-          <LocationValue label="العنوان التفصيلي" value={form.address} placeholder="سيظهر بعد تحديد الموقع" />
+          <Text style={s.muted}>تُملأ البيانات تلقائياً عند توفرها. يمكنك تعديلها يدوياً إذا لم تُستخرج من الخريطة.</Text>
+          <Field label="المحافظة" value={form.province} onChangeText={(value) => set('province', value)} placeholder="مثال: دمشق" />
+          <Field label="المنطقة" value={form.area} onChangeText={(value) => set('area', value)} placeholder="مثال: المزة" />
+          <Field label="العنوان التفصيلي" value={form.address} onChangeText={(value) => set('address', value)} placeholder="الشارع، البناء، أقرب معلم" multiline />
         </View>
       </FadeInView>
 
@@ -1075,8 +1066,8 @@ export function CommerceCheckout({ navigation, route }) {
       {quote?.route && (
         <FadeInView delay={150} style={s.card}>
           <Text style={s.cardHeading}>مسار التوصيل المحسوب</Text>
-          <Text style={s.detail}>المسافة الإجمالية: {quote.route.totalDistanceKm} كم ({quote.route.estimatedDurationMin} دقيقة)</Text>
-          <Text style={s.detail}>نقاط الاستلام: {quote.route.pickupStops?.length || 1} · التعرفة: {money(quote.route.pricePerKm)} / كم</Text>
+          <Text style={s.detail}>المسافة الإجمالية: {formatNumber(quote.route.totalDistanceKm)} كم ({formatNumber(quote.route.estimatedDurationMin)} دقيقة)</Text>
+          <Text style={s.detail}>نقاط الاستلام: {formatNumber(quote.route.pickupStops?.length || 1)} · التعرفة: {money(quote.route.pricePerKm)} / كم</Text>
           <MapboxRouteMap route={quote.route} height={210} />
         </FadeInView>
       )}
@@ -1160,10 +1151,6 @@ const s = StyleSheet.create({
   field: { marginBottom: 12 },
   input: { backgroundColor: '#fafcff', color: C.ink, borderWidth: 1.2, borderColor: C.border, borderRadius: 14, padding: 13, fontSize: 14.5, textAlign: 'right' },
   inputFocused: { borderColor: C.primary, backgroundColor: '#fff' },
-  locationSummary: { marginTop: 8 },
-  locationValue: { minHeight: 46, flexDirection: 'row-reverse', alignItems: 'center', gap: 8, backgroundColor: '#ecfdf5', borderWidth: 1, borderColor: '#a7f3d0', borderRadius: 13, paddingHorizontal: 12, paddingVertical: 10 },
-  locationValueEmpty: { backgroundColor: '#f8fafc', borderColor: C.border },
-  locationValueText: { flex: 1, color: C.ink, textAlign: 'right', lineHeight: 20, fontSize: 13.5 },
   policyBox: { flexDirection: 'row-reverse', alignItems: 'center', gap: 10, marginTop: 10, marginBottom: 6, padding: 14, borderRadius: 16, borderWidth: 1, borderColor: '#bfdbfe', backgroundColor: '#eff6ff' },
   checkbox: { width: 22, height: 22, borderRadius: 7, borderWidth: 1.5, borderColor: '#93c5fd', backgroundColor: '#fff', alignItems: 'center', justifyContent: 'center' },
   checkboxActive: { backgroundColor: C.primary, borderColor: C.primary },
@@ -1176,12 +1163,12 @@ const s = StyleSheet.create({
   companyCount: { color: C.muted, fontSize: 11, fontWeight: '700' },
   companyScroller: { direction: 'rtl' },
   companyStrip: { direction: 'rtl', flexDirection: 'row', alignItems: 'stretch', gap: 8, paddingHorizontal: 1, paddingBottom: 4 },
-  companyCard: { width: 80, minHeight: 90, alignItems: 'center', justifyContent: 'center', backgroundColor: C.card, borderWidth: 1, borderColor: '#e8edf5', borderRadius: 16, paddingHorizontal: 6, paddingVertical: 8, ...shadow },
+  companyCard: { width: 120, minHeight: 126, alignItems: 'center', justifyContent: 'flex-start', backgroundColor: C.card, borderWidth: 1, borderColor: '#e8edf5', borderRadius: 18, paddingHorizontal: 9, paddingVertical: 10, ...shadow },
   companyCardSelected: { backgroundColor: '#eff6ff', borderColor: C.primary },
-  companyLogoWrap: { width: 42, height: 42, alignItems: 'center', justifyContent: 'center', backgroundColor: '#f3f6fb', borderRadius: 13, overflow: 'hidden' },
+  companyLogoWrap: { width: 54, height: 54, alignItems: 'center', justifyContent: 'center', backgroundColor: '#f3f6fb', borderRadius: 27, overflow: 'hidden', borderWidth: 1, borderColor: '#e7edf5' },
   companyLogoWrapSelected: { backgroundColor: '#dbeafe' },
-  companyLogo: { width: 36, height: 36, resizeMode: 'contain' },
-  companyName: { width: '100%', color: C.ink, textAlign: 'center', fontSize: 10.5, lineHeight: 14, fontWeight: '700', marginTop: 6 },
+  companyLogo: { width: 44, height: 44, resizeMode: 'contain' },
+  companyName: { width: '100%', flexShrink: 1, color: C.ink, textAlign: 'center', fontSize: 11, lineHeight: 15, fontWeight: '700', marginTop: 8 },
   companyNameSelected: { color: C.primaryDark, fontWeight: '900' },
   chip: { flexDirection: 'row-reverse', alignItems: 'center', gap: 6, borderWidth: 1.2, borderColor: C.border, backgroundColor: C.card, borderRadius: 13, paddingHorizontal: 13, paddingVertical: 10 },
   active: { borderColor: C.primary, backgroundColor: C.primarySoft },

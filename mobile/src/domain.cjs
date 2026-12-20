@@ -12,6 +12,27 @@ function accessFor(user) {
 function numberInput(value) {
   return Number(String(value ?? '').trim().replace(/[٠-٩]/g, (d) => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/[۰-۹]/g, (d) => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d)).replace(/٫/g, '.').replace(/[٬,]/g, ''));
 }
+function formatNumber(value, options) {
+  const number = Number(value ?? 0);
+  return new Intl.NumberFormat('en-US', options).format(Number.isFinite(number) ? number : 0);
+}
+function mapboxLocationDetails(feature, lat, lng) {
+  const context = Array.isArray(feature?.context) ? feature.context : [];
+  const contextText = (types) => {
+    for (const type of types) {
+      const match = context.find((item) => item?.id === type || item?.id?.startsWith(`${type}.`));
+      if (match?.text) return match.text;
+    }
+    return null;
+  };
+  const placeTypes = Array.isArray(feature?.place_type) ? feature.place_type : [];
+  const rootText = feature?.text || null;
+  return {
+    address: feature?.place_name || `${Number(lat).toFixed(6)}, ${Number(lng).toFixed(6)}`,
+    province: contextText(['region', 'place']) || (placeTypes.includes('region') || placeTypes.includes('place') ? rootText : null),
+    area: contextText(['locality', 'district', 'neighborhood', 'postcode']) || (placeTypes.some((type) => ['locality', 'district', 'neighborhood'].includes(type)) ? rootText : null)
+  };
+}
 function listingPayload(form, images) {
   const pickupLocation = form.pickupLocation && Number.isFinite(Number(form.pickupLocation.lat)) && Number.isFinite(Number(form.pickupLocation.lng))
     ? { lat: Number(form.pickupLocation.lat), lng: Number(form.pickupLocation.lng), address: form.pickupLocation.address || null, province: form.pickupLocation.province || form.sellerProvince || null }
@@ -83,4 +104,4 @@ function orderBucket(status) {
   if (['cancelled', 'rejected', 'returned'].includes(status)) return 'closed';
   return 'pending';
 }
-module.exports = { accessFor, numberInput, listingPayload, validateListing, imageUrls, totalsByCurrency, orderBucket };
+module.exports = { accessFor, numberInput, formatNumber, mapboxLocationDetails, listingPayload, validateListing, imageUrls, totalsByCurrency, orderBucket };
