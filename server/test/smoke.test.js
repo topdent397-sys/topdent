@@ -67,7 +67,7 @@ test('JWT secrets are mandatory in every runtime environment', () => {
 });
 
 test('product, quote, and checkout schemas enforce commerce invariants', () => {
-  assert.throws(() => createProductSchema.parse({ name: 'Dental mirror', category: 'أدوات', description: 'وصف منتج مناسب للاختبار', price: '12.5', currency: 'USD', stockQuantity: '2', images: [] }), /صورتين/);
+  assert.throws(() => createProductSchema.parse({ name: 'Dental mirror', category: 'أدوات', description: 'وصف منتج مناسب للاختبار', price: '12.5', currency: 'SYP', stockQuantity: '2', images: [] }), /صورتين/);
   const productId = '9f5c6d7e-96a2-4b08-99c0-c171bdf6e907';
   assert.throws(() => orderQuoteSchema.parse({ items: [{ productId, quantity: 1 }, { productId, quantity: 2 }], deliverySpeed: 'normal', province: 'دمشق' }), /مكرر/);
   assert.throws(() => createOrderSchema.parse({ items: [{ productId, quantity: 1 }], deliverySpeed: 'very_urgent', customerName: 'عميل اختبار كامل', customerPhone: '+963 999 999 999', province: 'دمشق', area: 'المزة', address: 'عنوان صحيح للاختبار', acceptsReturnPolicy: true }), /وقت التوصيل/);

@@ -25,7 +25,7 @@ test('Android listing edit is transactional, rejects stale updates, and enforces
     await client.query(sql);
     const changes = {
       name: 'Edited', nameEn: 'English', category: 'أجهزة', description: 'Edited description', condition: 'used',
-      price: 12, currency: 'USD', stockQuantity: 4, manufacturer: 'KaVo', countryOfOrigin: 'Germany',
+      price: 120000, currency: 'SYP', stockQuantity: 4, manufacturer: 'KaVo', countryOfOrigin: 'Germany',
       sellerProvince: 'دمشق', usageDurationMonths: 6, defects: 'لا يوجد',
       deliveryInsideProvince: false, deliveryOutsideProvince: true, sellerDeclaration: true, platformFeeAccepted: true,
       metadata: { seller_contact: { phone: 'private' } }, images: ['https://cdn.example.com/2.jpg', 'https://cdn.example.com/1.jpg']

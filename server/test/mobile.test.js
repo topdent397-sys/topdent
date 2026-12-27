@@ -8,7 +8,7 @@ const require = createRequire(import.meta.url);
 const { accessFor, numberInput, listingPayload, validateListing, imageUrls, totalsByCurrency, orderBucket } = require('../../mobile/src/domain.cjs');
 const form = {
   name: 'جهاز أسنان', nameEn: 'Dental device', category: 'أجهزة', description: 'جهاز أسنان جديد بوصف تفصيلي',
-  condition: 'new', price: '١٢٫٥', currency: 'USD', stockQuantity: '٢', manufacturer: 'KaVo',
+  condition: 'new', price: '١٢٫٥', currency: 'SYP', stockQuantity: '٢', manufacturer: 'KaVo',
   countryOfOrigin: 'ألمانيا', sellerProvince: 'دمشق', sellerUniversity: '', sellerName: 'اسم المستخدم',
   sellerPhone: '+963911111111', sellerWhatsapp: '', deliveryInsideProvince: false,
   deliveryOutsideProvince: true, defects: 'لا يوجد', usageDurationMonths: '', sellerDeclaration: false, platformFeeAccepted: false
@@ -72,8 +72,8 @@ test('image gallery preserves the primary image and deduplicates all supported s
   assert.deepEqual(imageUrls({ images: JSON.stringify(images) }), images);
   assert.deepEqual(imageUrls({ images: 'javascript:alert(1)' }), []);
 });
-test('cart never adds USD and SYP into a misleading single-currency total', () => {
-  assert.deepEqual(totalsByCurrency([{ product: { price: 5, currency: 'USD' }, quantity: 2 }, { product: { price: 100, currency: 'SYP' }, quantity: 3 }]), { USD: 10, SYP: 300 });
+test('cart totals are always expressed in Syrian new lira', () => {
+  assert.deepEqual(totalsByCurrency([{ product: { price: 5, currency: 'SYP' }, quantity: 2 }, { product: { price: 100, currency: 'SYP' }, quantity: 3 }]), { SYP: 310 });
 });
 test('order sections separate approval, delivery, completion, and closed orders', () => {
   assert.equal(orderBucket('new'), 'pending');
