@@ -26,7 +26,7 @@ const STATUS_LABELS = {
   inactive: 'غير فعال',
 };
 
-const money = (value, currency = 'SYP') => `${formatNumber(value)} ${currency === 'USD' ? '$' : 'ل.س'}`;
+const money = (value) => `${formatNumber(value)} ليرة سورية جديدة`;
 
 function Btn({ title, icon, onPress, secondary = false, danger = false, disabled = false }) {
   return (
@@ -74,7 +74,6 @@ export function CompanyProfileScreen() {
     logoUrl: '',
     contactEmail: '',
     websiteUrl: '',
-    dollarRate: '1',
   });
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -95,7 +94,6 @@ export function CompanyProfileScreen() {
         logoUrl: company.logo_url || '',
         contactEmail: company.contact_email || '',
         websiteUrl: company.website_url || '',
-        dollarRate: String(company.dollar_rate || 1),
       });
     } catch (error) {
       Alert.alert('تعذر تحميل بيانات الشركة', errorText(error));
@@ -107,12 +105,12 @@ export function CompanyProfileScreen() {
   useFocusEffect(useCallback(() => { load(); }, [load]));
 
   const save = async () => {
-    if (!form.companyName.trim() || !form.phone.trim() || !form.province.trim() || !form.area.trim() || Number(form.dollarRate) <= 0) {
-      return Alert.alert('بيانات ناقصة', 'أدخل اسم الشركة والهاتف والمحافظة والمنطقة وسعر الصرف.');
+    if (!form.companyName.trim() || !form.phone.trim() || !form.province.trim() || !form.area.trim()) {
+      return Alert.alert('بيانات ناقصة', 'أدخل اسم الشركة والهاتف والمحافظة والمنطقة.');
     }
     setBusy(true);
     try {
-      await api.put('/merchants/profile', { ...form, dollarRate: Number(form.dollarRate), contactDetails: {} });
+      await api.put('/merchants/profile', { ...form, dollarRate: 1, contactDetails: {} });
       Alert.alert('تم الحفظ', 'تم تحديث بيانات الشركة بنجاح.');
     } catch (error) {
       Alert.alert('تعذر الحفظ', errorText(error));
@@ -138,7 +136,7 @@ export function CompanyProfileScreen() {
         </View>
         <View style={{ flex: 1 }}>
           <Text style={s.companyBannerTitle}>{form.companyName || 'بيانات الشركة'}</Text>
-          <Text style={s.companyBannerSub}>حدّث معلومات التواصل وسعر الصرف الظاهر لزبائنك</Text>
+          <Text style={s.companyBannerSub}>حدّث معلومات التواصل — الأسعار بالليرة السورية الجديدة</Text>
         </View>
       </FadeInView>
 
@@ -152,7 +150,7 @@ export function CompanyProfileScreen() {
         <Field label="البريد التجاري" icon="mail-outline" value={form.contactEmail} onChangeText={(v) => set('contactEmail', v)} keyboardType="email-address" />
         <Field label="الموقع الإلكتروني" icon="globe-outline" value={form.websiteUrl} onChangeText={(v) => set('websiteUrl', v)} />
         <Field label="رابط الشعار" icon="image-outline" value={form.logoUrl} onChangeText={(v) => set('logoUrl', v)} />
-        <Field label="سعر صرف الدولار الخاص بالشركة" icon="cash-outline" value={form.dollarRate} onChangeText={(v) => set('dollarRate', v)} keyboardType="decimal-pad" />
+        <Text style={s.hint}>العملة المعتمدة: ليرة سورية جديدة</Text>
         <Btn title={busy ? 'جارٍ الحفظ…' : 'حفظ بيانات الشركة'} icon="checkmark-circle-outline" onPress={save} disabled={busy} />
       </FadeInView>
     </ScrollView>

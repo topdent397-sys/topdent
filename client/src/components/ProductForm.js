@@ -131,7 +131,7 @@ export default function ProductForm({
         specifications: form.specifications || null,
         condition: form.condition,
         price: Number(form.price),
-        currency: form.currency,
+        currency: 'SYP',
         stockQuantity: Number(form.stockQuantity),
         expirationDate: form.expirationDate || null,
         manufacturer: form.manufacturer || null,
@@ -242,13 +242,7 @@ export default function ProductForm({
             </label>
           )}
           <Input required name="price" label="السعر الأصلي" type="number" min="0.01" step="0.01" />
-          <label className="text-sm font-bold">
-            العملة
-            <select name="currency" value={form.currency} onChange={update} className="input-base mt-2">
-              <option value="SYP">ليرة سورية</option>
-              <option value="USD">دولار أمريكي</option>
-            </select>
-          </label>
+          <p className="text-sm font-bold text-secondary-700">العملة: ليرة سورية جديدة</p>
           <Input
             required
             name="stockQuantity"

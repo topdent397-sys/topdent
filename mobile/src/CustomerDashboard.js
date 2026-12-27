@@ -187,7 +187,7 @@ export default function CustomerDashboard({ navigation }) {
                     </View>
                   </View>
                   <Text style={s.price}>
-                    {formatNumber(item.price ?? item.total ?? 0)} {item.currency === 'USD' ? '$' : 'ل.س'}
+                    {formatNumber(item.price_syp ?? item.price ?? item.total ?? 0)} ليرة سورية جديدة
                   </Text>
                 </View>
               </View>

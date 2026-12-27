@@ -27,7 +27,7 @@ function safeProductSnapshot(product) {
     condition: product.condition,
     category: product.category,
     originalPrice: asNumber(product.price),
-    currency: product.currency,
+    currency: 'SYP',
     priceSyp: asNumber(product.price_syp),
     dollarRateSnapshot: product.dollar_rate_snapshot,
     manufacturer: product.manufacturer,
@@ -311,10 +311,10 @@ export const createOrderHandler = asyncHandler(async (req, res) => {
         product_code: line.product.code,
         product_name: line.product.name,
         quantity: line.quantity,
-        price: asNumber(line.product.price),
-        original_price: asNumber(line.product.price),
+        price: line.unitSyp,
+        original_price: line.unitSyp,
         price_syp: line.unitSyp,
-        currency: line.product.currency,
+        currency: 'SYP',
         dollar_rate_snapshot: line.product.dollar_rate_snapshot,
         product_snapshot: safeProductSnapshot(line.product)
       }));

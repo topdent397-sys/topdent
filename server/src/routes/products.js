@@ -20,7 +20,6 @@ async function companyForActor(actor) {
 }
 
 function productPayload(body, merchant) {
-  const rate = Number(merchant.dollar_rate || 1);
   const originalPrice = Number(body.price);
   return {
     name: body.name,
@@ -33,9 +32,9 @@ function productPayload(body, merchant) {
     condition: body.condition,
     price: originalPrice,
     original_price: originalPrice,
-    currency: body.currency,
-    price_syp: body.currency === 'USD' ? originalPrice * rate : originalPrice,
-    dollar_rate_snapshot: body.currency === 'USD' ? rate : null,
+    currency: 'SYP',
+    price_syp: originalPrice,
+    dollar_rate_snapshot: null,
     stock_quantity: body.stockQuantity,
     expiration_date: body.expirationDate ? new Date(body.expirationDate).toISOString().slice(0, 10) : null,
     manufacturer: body.manufacturer || null,

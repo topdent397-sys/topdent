@@ -412,7 +412,7 @@ export default function OperationalDashboard({ title, eyebrow }) {
               { id: 'orders', label: 'مراجعة الطلبات الجديدة', desc: `${stats.newOrders || 0} طلب بانتظار الإجراء`, icon: FiShoppingBag },
               { id: 'companies', label: 'اعتماد الشركات والمتاجر', desc: `${pendingCompaniesCount} طلب تسجيل جديد`, icon: FiBriefcase },
               { id: 'drivers', label: 'إدارة السائقين والخريطة', desc: `${data.drivers?.drivers?.length || 0} سائق مسجل`, icon: FiTruck },
-              { id: 'settings', label: 'إعدادات الشحن والمنصة', desc: 'تسعير الكيلومتر وسعر الصرف', icon: FiSettings },
+              { id: 'settings', label: 'إعدادات الشحن والمنصة', desc: 'تسعير الكيلومتر وإعدادات المنصة', icon: FiSettings },
             ].map((card) => {
               const Icon = card.icon;
               return (
@@ -910,8 +910,8 @@ export default function OperationalDashboard({ title, eyebrow }) {
                 <input type="email" className="input-base" value={companyModal.contactEmail} onChange={(e) => setCompanyModal((c) => ({ ...c, contactEmail: e.target.value }))} />
               </label>
               <label className="block space-y-1 text-xs font-bold text-secondary-700">
-                <span>سعر صرف الدولار</span>
-                <input type="number" step="0.01" className="input-base" value={companyModal.dollarRate} onChange={(e) => setCompanyModal((c) => ({ ...c, dollarRate: e.target.value }))} />
+                <span>العملة المعتمدة</span>
+                <p className="rounded-xl bg-secondary-50 p-3 text-sm font-bold">ليرة سورية جديدة</p>
               </label>
               <label className="block space-y-1 text-xs font-bold text-secondary-700 sm:col-span-2">
                 <span>وصف الشركة</span>

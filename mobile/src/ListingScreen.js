@@ -100,7 +100,7 @@ export default function ListingScreen({ route, navigation, user }) {
                 description: p.description || '',
                 condition: p.condition,
                 price: String(p.price),
-                currency: p.currency,
+                currency: 'SYP',
                 stockQuantity: String(p.stock_quantity),
                 manufacturer: p.manufacturer || '',
                 countryOfOrigin: p.country_of_origin || '',
@@ -232,12 +232,7 @@ export default function ListingScreen({ route, navigation, user }) {
         </View>
         <Field label="السعر" value={form.price} onChange={(v) => set('price', v)} numeric />
         <Field label="عدد القطع المتوفرة" value={form.stockQuantity} onChange={(v) => set('stockQuantity', v)} numeric />
-        <Text style={s.label}>العملة</Text>
-        <View style={s.row}>
-          {[['SYP', 'ليرة سورية'], ['USD', 'دولار أمريكي']].map(([v, label]) => (
-            <Choice key={v} label={label} active={form.currency === v} onPress={() => set('currency', v)} />
-          ))}
-        </View>
+        <Text style={s.label}>العملة: ليرة سورية جديدة</Text>
         <Text style={s.label}>التصنيف</Text>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.row}>
           {categories.map((c) => <Choice key={c.id} label={c.name} active={form.category === c.name} onPress={() => set('category', c.name)} />)}

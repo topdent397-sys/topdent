@@ -7,7 +7,6 @@ import api from '@/lib/api';
 import { apiError } from '@/lib/format';
 
 const CURATED_SETTINGS = [
-  { key: 'dollar_rate', label: 'سعر صرف الدولار (ل.س)', placeholder: 'مثال: 15000', type: 'number' },
   { key: 'platform_fee_percent', label: 'نسبة عمولة المنصة (%)', placeholder: 'مثال: 5', type: 'number' },
   { key: 'support_phone', label: 'رقم هاتف الدعم الفني', placeholder: '09xxxxxxxx', type: 'text' },
   { key: 'support_whatsapp', label: 'رقم واتساب الدعم', placeholder: '9639xxxxxxxx', type: 'text' },
@@ -301,7 +300,7 @@ export default function AdminSettingsPanel({ canManage = false }) {
           </span>
           <div>
             <h2 className="text-lg font-black text-secondary-900">الإعدادات العامة للمنصة</h2>
-            <p className="text-xs text-secondary-500">تحكم بسعر الصرف، نسبة العمولة، معلومات الدعم الفني، السياسات، ووضع الصيانة.</p>
+            <p className="text-xs text-secondary-500">تحكم بنسبة العمولة، معلومات الدعم الفني، السياسات، ووضع الصيانة.</p>
           </div>
         </div>
 

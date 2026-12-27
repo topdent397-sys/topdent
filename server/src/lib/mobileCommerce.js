@@ -10,6 +10,9 @@ export function publicMobileProduct(product) {
   if (!product) return null;
   return {
     ...Object.fromEntries(PUBLIC_FIELDS.map((key) => [key, product[key] ?? null])),
+    price: product.price_syp ?? product.price ?? 0,
+    price_syp: product.price_syp ?? product.price ?? 0,
+    currency: 'SYP',
     listing_company: product.merchant?.is_personal_seller ? 'TopDent' : product.merchant?.company_name || 'TopDent',
     images: (product.images || []).map((image) => ({ image_url: image.image_url, is_primary: Boolean(image.is_primary) }))
   };

@@ -40,7 +40,7 @@ function listingPayload(form, images) {
   return {
     name: form.name.trim(), nameEn: form.nameEn.trim() || null,
     category: form.category, description: form.description.trim(),
-    condition: form.condition, price: numberInput(form.price), currency: form.currency,
+    condition: form.condition, price: numberInput(form.price), currency: 'SYP',
     stockQuantity: numberInput(form.stockQuantity), manufacturer: form.manufacturer.trim() || null,
     countryOfOrigin: form.countryOfOrigin.trim() || null,
     sellerProvince: form.sellerProvince || pickupLocation?.province || null, sellerUniversity: form.sellerUniversity.trim() || null,
@@ -67,7 +67,7 @@ function validateListing(form, imageCount) {
   if (!form.defects.trim()) return 'اذكر العيوب أو اكتب لا يوجد.';
   if (!form.category) return 'اختر تصنيف المنتج.';
   if (!Number.isFinite(numberInput(form.price)) || numberInput(form.price) <= 0) return 'أدخل سعراً صحيحاً أكبر من صفر.';
-  if (!['SYP', 'USD'].includes(form.currency)) return 'اختر العملة.';
+  if (form.currency !== 'SYP') return 'العملة المعتمدة هي الليرة السورية الجديدة.';
   if (!Number.isInteger(numberInput(form.stockQuantity)) || numberInput(form.stockQuantity) < 1 || numberInput(form.stockQuantity) > 1000000) return 'أدخل عدد قطع صحيحاً من 1 إلى مليون.';
   if (form.description.trim().length < 10) return 'الوصف يجب ألا يقل عن 10 محارف.';
   if (!form.sellerProvince && !form.pickupLocation?.province) return 'حدد موقع المنتج على الخريطة لاستخراج المحافظة تلقائياً.';
@@ -92,12 +92,9 @@ function imageUrls(product) {
   return [...new Set(resolve(product?.images).concat(resolve(product?.image_urls), resolve(product?.image_url)))];
 }
 function totalsByCurrency(items) {
-  return items.reduce((totals, item) => {
-    const currency = item.currency || item.product?.currency || 'SYP';
-    totals[currency] = (totals[currency] || 0) + Number(item.unit_price ?? item.product?.price ?? 0) * Number(item.quantity);
-    return totals;
-  }, {});
+  return { SYP: items.reduce((total, item) => total + Number(item.unit_price_syp ?? item.unit_price ?? item.product?.price_syp ?? item.product?.price ?? 0) * Number(item.quantity), 0) };
 }
+
 function orderBucket(status) {
   if (['completed', 'delivered', 'final_review'].includes(status)) return 'completed';
   if (['preparing', 'ready_for_delivery', 'assigned_to_driver', 'in_delivery', 'arrived', 'approved'].includes(status)) return 'delivery';

@@ -15,8 +15,9 @@ export function mediaUrl(value, options = {}) {
   return `${transformed}?${params.toString()}`;
 }
 
-export function formatMoney(value, currency = 'SYP') {
-  return new Intl.NumberFormat('ar-SY', { style: 'currency', currency, maximumFractionDigits: currency === 'SYP' ? 0 : 2 }).format(Number(value || 0));
+export function formatMoney(value) {
+  const amount = new Intl.NumberFormat('ar-SY', { maximumFractionDigits: 0 }).format(Number(value || 0));
+  return `${amount} ليرة سورية جديدة`;
 }
 
 export function formatDate(value, withTime = false) {

@@ -10,7 +10,7 @@ import { TopBar } from './ui';
 import { BrandMark } from './brand';
 import { LocationPickerCard, MapboxRouteMap } from './MapboxView';
 
-const money = (value, currency = 'SYP') => `${formatNumber(value)} ${currency === 'USD' ? '$' : 'ل.س'}`;
+const money = (value) => `${formatNumber(value)} ليرة سورية جديدة`;
 
 function Btn({ title, icon, onPress, disabled, secondary = false, loading = false, style }) {
   return (

@@ -80,7 +80,6 @@ router.get('/listings', requireRole(['customer']), asyncHandler(async (req, res)
 
 router.post('/listings', requireRole(['customer']), validate({ body: createProductSchema }), asyncHandler(async (req, res) => {
   const merchant = await personalMerchant(req.user);
-  const rate = Number(merchant.dollar_rate || 1);
   const { data: assets, error: assetsError } = await supabaseAdmin.from('media_assets').select('public_url').in('public_url', req.body.images).eq('owner_id', req.user.id);
   if (assetsError) throw assetsError;
   if ((assets || []).length !== req.body.images.length) throw new AppError(400, 'استخدم صوراً مرفوعة من حسابك فقط', 'IMAGE_OWNERSHIP_REQUIRED');
@@ -97,9 +96,9 @@ router.post('/listings', requireRole(['customer']), validate({ body: createProdu
     condition,
     price: req.body.price,
     original_price: req.body.price,
-    currency: req.body.currency,
-    price_syp: req.body.currency === 'USD' ? Number(req.body.price) * rate : req.body.price,
-    dollar_rate_snapshot: req.body.currency === 'USD' ? rate : null,
+    currency: 'SYP',
+    price_syp: req.body.price,
+    dollar_rate_snapshot: null,
     stock_quantity: req.body.stockQuantity,
     manufacturer: req.body.manufacturer || null,
     country_of_origin: req.body.countryOfOrigin || null,

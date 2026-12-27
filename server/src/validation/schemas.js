@@ -77,7 +77,7 @@ const productFields = {
   specifications: optionalText(20000),
   condition: z.enum(['new', 'used']).default('new'),
   price: positiveMoney,
-  currency: z.enum(['SYP', 'USD']).default('SYP'),
+  currency: z.literal('SYP').default('SYP'),
   stockQuantity: z.coerce.number().int().min(0).max(1000000),
   images: z.array(imagePath).min(2, 'أضف صورتين على الأقل').max(12),
   expirationDate: z.coerce.date().optional().nullable(),
@@ -125,7 +125,7 @@ export const productQuerySchema = z.object({
   university: trimmedString(1, 255).optional(),
   minPrice: money.optional(),
   maxPrice: money.optional(),
-  currency: z.enum(['SYP', 'USD']).optional(),
+  currency: z.literal('SYP').optional(),
   minUsageMonths: z.coerce.number().int().min(0).optional(),
   maxUsageMonths: z.coerce.number().int().min(0).optional(),
   expiresBefore: date.optional(),
@@ -207,7 +207,7 @@ export const orderStatusSchema = z.object({
 export const assignDriverSchema = z.object({ driverId: uuid, note: optionalText(1000) }).strict();
 export const driverProofSchema = z.object({ note: optionalText(2000), proofUrl: imagePath.optional().nullable() }).strict();
 export const driverMerchantMessageSchema = z.object({ message: trimmedString(1, 1000) }).strict();
-export const moneyReceiptSchema = z.object({ recipientName: trimmedString(2, 255), amount: money, currency: z.enum(['SYP', 'USD']), notes: optionalText(2000), proofUrl: imagePath.optional().nullable() }).strict();
+export const moneyReceiptSchema = z.object({ recipientName: trimmedString(2, 255), amount: money, currency: z.literal('SYP'), notes: optionalText(2000), proofUrl: imagePath.optional().nullable() }).strict();
 
 export const userProfileSchema = z.object({
   fullName: trimmedString(6, 255), phone, whatsapp: phone.optional().or(z.literal('')).transform((value) => value || null),

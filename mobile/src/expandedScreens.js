@@ -9,7 +9,7 @@ import { ProvinceSelect } from './ui';
 import { colors, shadow, softShadow } from './theme';
 import { FadeInView, ScalePressable, SkeletonBox } from './motion';
 
-const money = (value, currency = 'SYP') => `${formatNumber(value)} ${currency === 'USD' ? '$' : 'ل.س'}`;
+const money = (value) => `${formatNumber(value)} ليرة سورية جديدة`;
 const imageOf = (value) => value?.image_url || value?.imageUrl || value?.url || (typeof value === 'string' ? value : null);
 
 function Button({ title, icon, onPress, secondary = false, danger = false, disabled = false }) {
@@ -87,7 +87,7 @@ export function MoreMenu({ navigation, user }) {
           ],
         ]
       : []),
-    ...(access.company ? [['CompanyProfile', 'بيانات الشركة', 'تحديث معلومات المتجر وسعر الصرف', 'business-outline', '#ecfdf5', '#059669']] : []),
+    ...(access.company ? [['CompanyProfile', 'بيانات الشركة', 'تحديث معلومات المتجر والعملة المعتمدة', 'business-outline', '#ecfdf5', '#059669']] : []),
     ['MerchantRegister', 'تسجيل شركة أو متجر', 'قدّم طلب انضمام شركتك إلى TopDent', 'storefront-outline', '#eef2ff', '#4f46e5'],
   ];
 

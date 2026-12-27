@@ -162,11 +162,8 @@ export default function ProductDetailsPage() {
             </div>
 
             <div className="mt-7 rounded-2xl bg-primary-50 p-5">
-              <p className="text-3xl font-black text-primary-800">{formatMoney(product.price, product.currency)}</p>
-              {product.currency === 'USD' && (
-                <p className="mt-2 text-sm text-primary-700">السعر المكافئ للترتيب: {formatMoney(product.price_syp, 'SYP')}</p>
-              )}
-              <p className="mt-2 text-sm text-secondary-600">السعر عند الطلب يُحفظ كما هو ولا يتغير بتبدل معامل الدولار.</p>
+              <p className="text-3xl font-black text-primary-800">{formatMoney(product.price_syp ?? product.price)}</p>
+              <p className="mt-2 text-sm text-secondary-600">السعر مثبت بالليرة السورية الجديدة.</p>
             </div>
 
             <div className="mt-6 grid grid-cols-2 gap-3 text-sm">
@@ -320,7 +317,7 @@ export default function ProductDetailsPage() {
       </div>
 
       <div className="fixed inset-x-0 bottom-0 z-40 border-t border-secondary-200 bg-white/95 p-3 shadow-2xl backdrop-blur md:hidden">
-        <div className="container-main flex items-center gap-3"><div className="min-w-0 flex-1"><p className="truncate text-xs text-secondary-500">الإجمالي</p><p className="font-black text-primary-700">{formatMoney(product.price * quantity, product.currency)}</p></div><button disabled={soldOut || busyItemId === product.id} onClick={() => addToCart(product.id, quantity)} className="btn-primary flex-1 disabled:bg-secondary-300"><FiShoppingCart className="ml-2" />{soldOut ? 'نفد المخزون' : 'أضف للسلة'}</button></div>
+        <div className="container-main flex items-center gap-3"><div className="min-w-0 flex-1"><p className="truncate text-xs text-secondary-500">الإجمالي</p><p className="font-black text-primary-700">{formatMoney((product.price_syp ?? product.price) * quantity)}</p></div><button disabled={soldOut || busyItemId === product.id} onClick={() => addToCart(product.id, quantity)} className="btn-primary flex-1 disabled:bg-secondary-300"><FiShoppingCart className="ml-2" />{soldOut ? 'نفد المخزون' : 'أضف للسلة'}</button></div>
       </div>
 
       {reportOpen && (

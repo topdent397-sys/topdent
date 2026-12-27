@@ -60,7 +60,7 @@ function Card({ children, delay = 0 }) {
   return <FadeInView delay={delay} style={s.card}>{children}</FadeInView>;
 }
 
-const money = (v, c = 'SYP') => `${formatNumber(v)} ${c === 'USD' ? '$' : 'ل.س'}`;
+const money = (value) => `${formatNumber(value)} ليرة سورية جديدة`;
 
 export function OrderDetailScreen({ route }) {
   const [data, setData] = useState(null);
